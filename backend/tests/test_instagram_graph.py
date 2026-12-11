@@ -40,3 +40,20 @@ def test_verify_account_rejects_different_username(settings):
     with httpx.Client(transport=httpx.MockTransport(lambda request: response)) as client:
         with pytest.raises(GraphCheckError, match="другому Instagram-аккаунту"):
             verify_account(client, settings, "ogenius.english")
+
+
+def test_subscribe_adds_messages_and_keeps_comments(settings):
+    from urllib.parse import parse_qs
+
+    from app.integrations.instagram_graph import subscribe_comments_and_messages
+
+    def respond(request):
+        assert request.method == "POST"
+        assert request.url.path == "/v27.0/100/subscribed_apps"
+        assert parse_qs(request.content.decode()) == {
+            "subscribed_fields": ["comments,messages"], "access_token": ["test-token"],
+        }
+        return httpx.Response(200, json={"success": True})
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        subscribe_comments_and_messages(client, settings)

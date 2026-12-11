@@ -4,7 +4,7 @@ import unicodedata
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.integrations.instagram import get_instagram_client
+from app.services.instagram_delivery import plan_actions
 from app.models.automation import Scenario, SimulationRun
 from app.repositories.automation import find_run, list_scenarios
 from app.repositories.events import register_event
@@ -44,6 +44,7 @@ async def simulate(
     event: SimulationInput,
     *,
     source: SimulationSource = "instagram_mock",
+    live_send: bool = False,
 ) -> SimulationOutput:
     async with session.begin():
         if not await register_event(session, source, event.event_key):
@@ -51,33 +52,20 @@ async def simulate(
             return SimulationOutput.model_validate(existing).model_copy(update={"duplicate": True})
 
         run = SimulationRun(**event.model_dump(), source=source, actions=[])
+        session.add(run)
+        await session.flush()
         for scenario in await list_scenarios(session, enabled_only=True):
             keyword = matched_keyword(event, scenario)
             if keyword is not None:
                 run.scenario_id = scenario.id
                 run.scenario_name = scenario.name
                 run.keyword = keyword
-                run.actions = await mock_actions(scenario, event.event_key)
+                plan_actions(session, run, scenario, live_send and source == "instagram_webhook")
                 break
 
-        session.add(run)
         await session.flush()
         result = SimulationOutput.model_validate(run)
 
     logger.info("Simulation recorded run_id=%s actions=%s", result.id, len(result.actions))
     return result
 
-
-async def mock_actions(scenario: Scenario, event_key: str) -> list[dict[str, str]]:
-    client = get_instagram_client()
-    actions = []
-    if scenario.public_reply:
-        await client.reply_to_comment(event_key, scenario.public_reply)
-        actions.append({"type": "public_reply", "message": scenario.public_reply})
-    if scenario.direct_reply:
-        message = scenario.direct_reply
-        if scenario.direct_url:
-            message = f"{message}\n\n{scenario.direct_url}"
-        await client.send_private_reply(event_key, message)
-        actions.append({"type": "private_reply", "message": message})
-    return actions

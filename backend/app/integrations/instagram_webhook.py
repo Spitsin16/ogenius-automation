@@ -1,4 +1,5 @@
 import hmac
+import re
 from collections.abc import Iterator
 from typing import Annotated, Literal
 
@@ -15,6 +16,7 @@ class Change(BaseModel):
 class Entry(BaseModel):
     id: str
     changes: list[Change] = Field(default_factory=list)
+    messaging: list[dict] = Field(default_factory=list)
 
 
 class Webhook(BaseModel):
@@ -68,3 +70,44 @@ def comments_from_webhook(payload: Webhook, account_id: str) -> Iterator[Simulat
                 )
             except ValidationError:
                 continue
+
+
+class MessagingParty(BaseModel):
+    id: str
+
+
+class DirectMessage(BaseModel):
+    mid: str
+    text: str
+    is_echo: bool = False
+    is_self: bool = False
+
+
+class MessagingEvent(BaseModel):
+    sender: MessagingParty
+    recipient: MessagingParty
+    timestamp: int
+    message: DirectMessage
+
+
+def follow_messages(payload: Webhook, account_id: str) -> Iterator[tuple[str, str, str, int]]:
+    if payload.object != "instagram":
+        return
+    for entry in payload.entry:
+        if entry.id != account_id:
+            continue
+        for item in entry.messaging:
+            try:
+                event = MessagingEvent.model_validate(item)
+            except ValidationError:
+                continue
+            message = event.message
+            code = message.text.strip().upper()
+            if (
+                event.recipient.id == account_id and event.sender.id != account_id
+                and not (message.is_echo or message.is_self)
+                and re.fullmatch(r"[0-9A-F]{16}", code)
+                and re.fullmatch(r"[0-9]{1,32}", event.sender.id)
+                and 0 < len(message.mid) <= 255
+            ):
+                yield message.mid, event.sender.id, code, event.timestamp

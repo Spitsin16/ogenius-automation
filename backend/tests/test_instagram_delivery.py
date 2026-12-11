@@ -1,0 +1,60 @@
+import asyncio
+import json
+
+import httpx
+import pytest
+
+from app.core.settings import Settings
+from app.integrations.instagram_delivery import DeliveryError, InstagramDelivery
+from app.integrations.instagram_webhook import Webhook, follow_messages
+from app.schemas.automation import ScenarioInput
+
+
+def test_private_reply_and_follow_check_use_different_recipients():
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        if request.method == "GET":
+            assert request.url.params["fields"] == "is_user_follow_business"
+            return httpx.Response(200, json={"is_user_follow_business": True})
+        return httpx.Response(200, json={"recipient_id": "200", "message_id": "mid.1"})
+
+    async def run():
+        settings = Settings(postgres_password="test", instagram_account_id="100", instagram_access_token="test")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+            graph = InstagramDelivery(http, settings)
+            assert await graph.send_message({"comment_id": "42"}, "Код") == "200"
+            assert await graph.follows_account("200") is True
+            await graph.send_message({"id": "200"}, "Материал")
+
+    asyncio.run(run())
+    assert json.loads(requests[0].content)["recipient"] == {"comment_id": "42"}
+    assert requests[1].url.path == "/v27.0/200"
+    assert json.loads(requests[2].content)["recipient"] == {"id": "200"}
+
+
+def test_follow_messages_exclude_echoes_and_other_accounts():
+    event = {"sender": {"id": "200"}, "recipient": {"id": "100"}, "timestamp": 1,
+             "message": {"mid": "mid.1", "text": "ABCDEF1234567890"}}
+    payload = Webhook.model_validate({"object": "instagram", "entry": [
+        {"id": "101", "messaging": [event]},
+        {"id": "100", "messaging": [event, {**event, "message": {**event["message"], "is_echo": True}}]},
+    ]})
+    assert list(follow_messages(payload, "100")) == [("mid.1", "200", "ABCDEF1234567890", 1)]
+
+
+def test_live_scenario_requires_selected_media():
+    with pytest.raises(ValueError, match="выберите хотя бы одну публикацию"):
+        ScenarioInput(name="Тест", keywords=["план"], public_reply="Привет", live_enabled=True)
+
+
+def test_unknown_follow_value_fails_closed():
+    async def run():
+        settings = Settings(postgres_password="test", instagram_account_id="100", instagram_access_token="test")
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"id": "200"}))
+        async with httpx.AsyncClient(transport=transport) as http:
+            with pytest.raises(DeliveryError, match="не разрешила подтвердить"):
+                await InstagramDelivery(http, settings).follows_account("200")
+
+    asyncio.run(run())

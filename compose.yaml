@@ -9,6 +9,7 @@ x-backend: &backend
     POSTGRES_HOST: db
     REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
     INSTAGRAM_MODE: ${INSTAGRAM_MODE:-mock}
+    INSTAGRAM_LIVE_SEND: ${INSTAGRAM_LIVE_SEND:-false}
 
 services:
   db:
@@ -67,6 +68,11 @@ services:
 
   worker:
     <<: *backend
+    environment:
+      <<: *backend-env
+      INSTAGRAM_ACCOUNT_ID: ${INSTAGRAM_ACCOUNT_ID:-}
+      INSTAGRAM_ACCESS_TOKEN: ${INSTAGRAM_ACCESS_TOKEN:-}
+      INSTAGRAM_GRAPH_VERSION: ${INSTAGRAM_GRAPH_VERSION:-v27.0}
     command: ["celery", "-A", "app.worker:celery", "worker", "--loglevel=INFO", "--concurrency=2", "--hostname=ogenius@%h"]
     depends_on:
       migrate:
@@ -83,6 +89,7 @@ services:
     build: ./frontend
     environment:
       INTERNAL_API_URL: http://api:8000
+      OGENIUS_ADMIN_PASSWORD: ${OGENIUS_ADMIN_PASSWORD:-}
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     depends_on:

@@ -20,11 +20,19 @@ class ScenarioInput(BaseModel):
     public_reply: Message | None = None
     direct_reply: Message | None = None
     direct_url: HttpUrl | None = None
+    live_enabled: bool = False
+    require_follow: bool = False
+    follow_prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=850)] | None = None
+    follow_retry: Message | None = None
 
     @model_validator(mode="after")
     def validate_actions(self):
         if not (self.public_reply or self.direct_reply):
             raise ValueError("Укажите хотя бы один ответ.")
+        if self.live_enabled and not self.media_ids:
+            raise ValueError("Для отправки выберите хотя бы одну публикацию.")
+        if self.require_follow and not self.direct_reply:
+            raise ValueError("Для проверки подписки нужен текст сообщения в Direct.")
         if self.direct_url:
             if not self.direct_reply:
                 raise ValueError("Для ссылки нужен текст сообщения в Direct.")
@@ -52,8 +60,10 @@ class SimulationInput(BaseModel):
 
 
 class SimulatedAction(BaseModel):
-    type: Literal["public_reply", "private_reply"]
+    type: Literal["public_reply", "private_reply", "follow_material"]
     message: str
+    status: Literal["preview", "queued", "sending", "sent", "failed", "unknown", "waiting", "skipped"] = "preview"
+    error: str | None = None
 
 
 class SimulationOutput(BaseModel):

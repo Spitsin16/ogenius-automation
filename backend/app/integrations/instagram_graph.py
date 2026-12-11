@@ -73,18 +73,51 @@ def verify_account(
     return account
 
 
+def subscribe_comments_and_messages(client: httpx.Client, settings: Settings) -> None:
+    url = f"{GRAPH_ORIGIN}/{settings.instagram_graph_version}/{settings.instagram_account_id}/subscribed_apps"
+    try:
+        response = client.post(
+            url,
+            data={
+                "subscribed_fields": "comments,messages",
+                "access_token": settings.instagram_access_token.get_secret_value(),
+            },
+            follow_redirects=False,
+        )
+    except httpx.RequestError:
+        raise GraphCheckError("Meta не подтвердила подписку аккаунта.") from None
+    if not response.is_success:
+        raise GraphCheckError(
+            f"Подписка аккаунта: Meta HTTP {response.status_code}{graph_error_codes(response)}."
+        )
+    try:
+        success = response.json().get("success")
+    except (ValueError, AttributeError):
+        success = None
+    if success is not True:
+        raise GraphCheckError("Meta не подтвердила подписку аккаунта.")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Проверить чтение Instagram-аккаунта.")
     parser.add_argument("--username", required=True, help="Ожидаемое имя Instagram-аккаунта")
+    parser.add_argument(
+        "--subscribe-messages", action="store_true",
+        help="После проверки аккаунта подписать его на comments и messages",
+    )
     args = parser.parse_args()
     settings = get_settings()
     try:
         with httpx.Client(timeout=8, trust_env=False) as client:
             account = verify_account(client, settings, args.username.removeprefix("@"))
+            if args.subscribe_messages:
+                subscribe_comments_and_messages(client, settings)
     except GraphCheckError as error:
         print(error, file=sys.stderr)
         return 1
     print(f"Доступ на чтение подтверждён для @{account.username} (ID {account.id}).")
+    if args.subscribe_messages:
+        print("Подписка аккаунта на comments и messages подтверждена.")
     return 0
 
 

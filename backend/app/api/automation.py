@@ -1,10 +1,14 @@
 from collections.abc import AsyncIterator
 from typing import Annotated
 
+import httpx
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.settings import get_settings
 from app.db.session import Session
+from app.integrations.instagram_delivery import DeliveryError, InstagramDelivery
 from app.models.automation import Scenario
 from app.repositories.automation import list_runs, list_scenarios
 from app.schemas.automation import ScenarioInput, ScenarioOutput, SimulationInput, SimulationOutput
@@ -65,3 +69,32 @@ async def runs(session: Database, limit: Annotated[int, Query(ge=1, le=100)] = 5
 @router.post("/simulate", response_model=SimulationOutput)
 async def simulate_event(payload: SimulationInput, session: Database):
     return await simulate(session, payload)
+
+
+@router.get("/publications")
+async def publications(after: Annotated[str | None, Query(max_length=1500)] = None):
+    try:
+        async with httpx.AsyncClient(timeout=6, trust_env=False) as client:
+            response = await InstagramDelivery(client, get_settings()).publications(after)
+    except DeliveryError as exc:
+        raise HTTPException(502, str(exc)) from None
+    paging = response.get("paging") or {}
+    return {
+        "items": [
+            {
+                "id": item["id"],
+                "caption": item.get("caption", ""),
+                "permalink": item.get("permalink", ""),
+                "type": "reel" if item["media_product_type"] == "REELS" else "post",
+                "timestamp": item.get("timestamp", ""),
+            }
+            for item in response.get("data", [])
+            if item.get("id") and item.get("media_product_type") in {"FEED", "REELS"}
+        ],
+        "after": (paging.get("cursors") or {}).get("after") if paging.get("next") else None,
+    }
+
+
+@router.get("/delivery-mode")
+async def delivery_mode():
+    return {"enabled": get_settings().instagram_live_send}

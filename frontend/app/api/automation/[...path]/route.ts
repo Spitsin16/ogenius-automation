@@ -7,7 +7,7 @@ async function proxy(request: Request, { params }: Context) {
     (subpath === "scenarios" && ["GET", "POST"].includes(method)) ||
     (/^scenarios\/\d+$/.test(subpath) && ["PUT", "DELETE"].includes(method)) ||
     (subpath === "simulate" && method === "POST") ||
-    (subpath === "runs" && method === "GET");
+    (["runs", "publications", "delivery-mode"].includes(subpath) && method === "GET");
   if (!allowed) {
     return Response.json({ detail: "Маршрут недоступен." }, { status: 404 });
   }

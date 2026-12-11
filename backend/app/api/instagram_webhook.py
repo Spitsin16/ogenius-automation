@@ -2,14 +2,17 @@ import hmac
 import logging
 from typing import Annotated
 
+from starlette.concurrency import run_in_threadpool
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import ValidationError
 
 from app.api.automation import Database
 from app.core.settings import Settings, get_settings
-from app.integrations.instagram_webhook import Webhook, comments_from_webhook, valid_signature
+from app.integrations.instagram_webhook import Webhook, comments_from_webhook, follow_messages, valid_signature
 from app.services.automation import simulate
+from app.worker import process_comment_replies, process_follow_reply
 
 
 router = APIRouter(prefix="/webhooks/instagram", tags=["instagram"])
@@ -67,5 +70,13 @@ async def receive_webhook(
         len(comments),
     )
     for comment in comments:
-        await simulate(session, comment, source="instagram_webhook")
+        if settings.instagram_live_send:
+            run = await simulate(session, comment, source="instagram_webhook", live_send=True)
+            if any(action.status == "queued" for action in run.actions):
+                await run_in_threadpool(process_comment_replies.delay, run.id)
+        else:
+            await simulate(session, comment, source="instagram_webhook")
+    if settings.instagram_live_send:
+        for delivery in follow_messages(payload, settings.instagram_account_id):
+            await run_in_threadpool(process_follow_reply.delay, *delivery)
     return {"status": "ok"}

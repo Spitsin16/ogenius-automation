@@ -1,0 +1,83 @@
+import re
+from urllib.parse import quote
+
+import httpx
+
+from app.core.settings import Settings
+from app.integrations.instagram_graph import GRAPH_ORIGIN, graph_error_codes
+
+
+class DeliveryError(Exception):
+    def __init__(self, summary: str, *, unknown: bool = False):
+        super().__init__(summary)
+        self.unknown = unknown
+
+
+class InstagramDelivery:
+    def __init__(self, client: httpx.AsyncClient, settings: Settings):
+        self.client = client
+        self.account_id = settings.instagram_account_id
+        version = settings.instagram_graph_version
+        token = settings.instagram_access_token.get_secret_value()
+        if not token or not re.fullmatch(r"[0-9]{1,32}", self.account_id) or not re.fullmatch(r"v[0-9]{1,3}\.[0-9]{1,3}", version):
+            raise DeliveryError("Проверьте настройки Instagram.")
+        self.base = f"{GRAPH_ORIGIN}/{version}"
+        self.headers = {"Authorization": f"Bearer {token}"}
+
+    async def request(self, method: str, path: str, **kwargs) -> dict:
+        try:
+            response = await self.client.request(
+                method, f"{self.base}/{path}", headers=self.headers,
+                follow_redirects=False, **kwargs
+            )
+        except httpx.RequestError:
+            raise DeliveryError("Meta не подтвердила запрос.", unknown=True) from None
+        if not response.is_success:
+            raise DeliveryError(
+                f"Meta HTTP {response.status_code}{graph_error_codes(response)}.",
+                unknown=response.status_code >= 500,
+            )
+        try:
+            payload = response.json()
+        except ValueError:
+            raise DeliveryError("Неожиданный ответ Meta.", unknown=True) from None
+        if not isinstance(payload, dict):
+            raise DeliveryError("Неожиданный ответ Meta.", unknown=True)
+        return payload
+
+    async def publications(self, after: str | None) -> dict:
+        params = {
+            "fields": "id,caption,permalink,media_product_type,timestamp",
+            "limit": 25,
+        }
+        if after:
+            params["after"] = after
+        return await self.request("GET", f"{self.account_id}/media", params=params)
+
+    async def reply_to_comment(self, comment_id: str, message: str) -> None:
+        if not re.fullmatch(r"[0-9]{1,32}", comment_id):
+            raise DeliveryError("Некорректный ID комментария.")
+        payload = await self.request(
+            "POST", f"{quote(comment_id, safe='')}/replies", data={"message": message}
+        )
+        if not payload.get("id"):
+            raise DeliveryError("Meta не вернула ID публичного ответа.", unknown=True)
+
+    async def send_message(self, recipient: dict[str, str], message: str) -> str:
+        payload = await self.request(
+            "POST", f"{self.account_id}/messages",
+            json={"recipient": recipient, "message": {"text": message}},
+        )
+        recipient_id = payload.get("recipient_id")
+        if not payload.get("message_id") or not isinstance(recipient_id, str) or not recipient_id:
+            raise DeliveryError("Meta не вернула ID сообщения или адресата.", unknown=True)
+        return recipient_id
+
+    async def follows_account(self, recipient_id: str) -> bool:
+        profile = await self.request(
+            "GET", quote(recipient_id, safe=""), params={"fields": "is_user_follow_business"}
+        )
+        following = profile.get("is_user_follow_business")
+        if type(following) is not bool:
+            raise DeliveryError("Meta не разрешила подтвердить подписку.")
+        return following

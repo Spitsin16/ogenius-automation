@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     postgres_port: int = 5432
     redis_url: SecretStr = SecretStr("redis://localhost:6379/0")
     instagram_mode: Literal["mock"] = "mock"
+    instagram_live_send: bool = False
     instagram_webhook_verify_token: SecretStr = SecretStr("")
     instagram_app_secret: SecretStr = SecretStr("")
     instagram_account_id: str = ""
