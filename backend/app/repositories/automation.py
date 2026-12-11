@@ -11,8 +11,11 @@ async def list_scenarios(session: AsyncSession, *, enabled_only: bool = False) -
     return list(await session.scalars(query))
 
 
-async def find_run(session: AsyncSession, event_key: str) -> SimulationRun:
-    result = await session.execute(select(SimulationRun).where(SimulationRun.event_key == event_key))
+async def find_run(session: AsyncSession, source: str, event_key: str) -> SimulationRun:
+    query = select(SimulationRun).where(
+        SimulationRun.source == source, SimulationRun.event_key == event_key
+    )
+    result = await session.execute(query)
     return result.scalar_one()
 
 

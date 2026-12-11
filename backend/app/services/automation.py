@@ -8,7 +8,7 @@ from app.integrations.instagram import get_instagram_client
 from app.models.automation import Scenario, SimulationRun
 from app.repositories.automation import find_run, list_scenarios
 from app.repositories.events import register_event
-from app.schemas.automation import SimulationInput, SimulationOutput
+from app.schemas.automation import SimulationInput, SimulationOutput, SimulationSource
 
 
 logger = logging.getLogger(__name__)
@@ -39,13 +39,18 @@ def matched_keyword(event: SimulationInput, scenario: Scenario) -> str | None:
     )
 
 
-async def simulate(session: AsyncSession, event: SimulationInput) -> SimulationOutput:
+async def simulate(
+    session: AsyncSession,
+    event: SimulationInput,
+    *,
+    source: SimulationSource = "instagram_mock",
+) -> SimulationOutput:
     async with session.begin():
-        if not await register_event(session, "instagram_mock", event.event_key):
-            existing = await find_run(session, event.event_key)
+        if not await register_event(session, source, event.event_key):
+            existing = await find_run(session, source, event.event_key)
             return SimulationOutput.model_validate(existing).model_copy(update={"duplicate": True})
 
-        run = SimulationRun(**event.model_dump(), actions=[])
+        run = SimulationRun(**event.model_dump(), source=source, actions=[])
         for scenario in await list_scenarios(session, enabled_only=True):
             keyword = matched_keyword(event, scenario)
             if keyword is not None:

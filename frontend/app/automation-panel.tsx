@@ -25,6 +25,7 @@ type Draft = Omit<Scenario, "id" | "media_ids" | "keywords"> & {
 type Run = {
   id: number;
   event_key: string;
+  source: "instagram_mock" | "instagram_webhook";
   comment: string;
   media_type: Exclude<MediaType, "any">;
   media_id: string | null;
@@ -284,7 +285,7 @@ export function AutomationPanel() {
             <section className="panel space-y-4">
               <div>
                 <h2 className="text-lg font-semibold">Тест комментария</h2>
-                <p className="hint mt-1">Действия записываются в журнал. Instagram не подключён.</p>
+                <p className="hint mt-1">Действия записываются в журнал без отправки.</p>
               </div>
               <form onSubmit={test} className="space-y-4">
                 <label>Комментарий<textarea required rows={2} maxLength={2200} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Можно план?" /></label>
@@ -308,7 +309,7 @@ export function AutomationPanel() {
                       <summary className="cursor-pointer break-words text-sm">
                         {run.comment}
                         <span className="mt-1 block text-xs text-slate-400">
-                          {run.scenario_name ?? "Совпадений нет"} · {mediaLabels[run.media_type]} · {new Date(run.created_at).toLocaleString("ru-RU")}
+                          {run.source === "instagram_webhook" ? "Из Instagram" : "Ручной тест"} · {run.scenario_name ?? "Совпадений нет"} · {mediaLabels[run.media_type]} · {new Date(run.created_at).toLocaleString("ru-RU")}
                         </span>
                       </summary>
                       <div className="mt-3 space-y-2">

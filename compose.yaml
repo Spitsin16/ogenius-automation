@@ -2,7 +2,7 @@ name: ogenius-automation
 
 x-backend: &backend
   build: ./backend
-  environment:
+  environment: &backend-env
     POSTGRES_DB: ${POSTGRES_DB:-ogenius}
     POSTGRES_USER: ${POSTGRES_USER:-ogenius}
     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env}
@@ -45,6 +45,11 @@ services:
 
   api:
     <<: *backend
+    environment:
+      <<: *backend-env
+      INSTAGRAM_WEBHOOK_VERIFY_TOKEN: ${INSTAGRAM_WEBHOOK_VERIFY_TOKEN:-}
+      INSTAGRAM_APP_SECRET: ${INSTAGRAM_APP_SECRET:-}
+      INSTAGRAM_ACCOUNT_ID: ${INSTAGRAM_ACCOUNT_ID:-}
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:

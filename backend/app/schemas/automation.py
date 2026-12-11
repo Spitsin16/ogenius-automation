@@ -41,6 +41,9 @@ class ScenarioOutput(ScenarioInput):
     id: int
 
 
+SimulationSource = Literal["instagram_mock", "instagram_webhook"]
+
+
 class SimulationInput(BaseModel):
     event_key: Identifier
     comment: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2200)]
@@ -57,6 +60,7 @@ class SimulationOutput(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    source: SimulationSource
     event_key: str
     comment: str
     media_type: Literal["post", "reel"]

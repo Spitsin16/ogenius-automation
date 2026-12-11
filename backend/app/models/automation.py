@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -25,9 +25,11 @@ class Scenario(Base):
 
 class SimulationRun(Base):
     __tablename__ = "simulation_runs"
+    __table_args__ = (UniqueConstraint("source", "event_key", name="uq_simulation_runs_source_event"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    event_key: Mapped[str] = mapped_column(String(255), unique=True)
+    source: Mapped[str] = mapped_column(String(24))
+    event_key: Mapped[str] = mapped_column(String(255))
     comment: Mapped[str] = mapped_column(Text)
     media_type: Mapped[str] = mapped_column(String(8))
     media_id: Mapped[str | None] = mapped_column(String(255))
