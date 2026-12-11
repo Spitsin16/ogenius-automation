@@ -101,3 +101,16 @@ Compose применит миграцию `0002_scenarios` к существую
 В окружении API задайте `INSTAGRAM_ACCOUNT_ID`, `INSTAGRAM_APP_SECRET` (секрет приложения Meta) и `INSTAGRAM_WEBHOOK_VERIFY_TOKEN` (ваша отдельная случайная строка). Для этого режима Access Token не нужен. При проксировании к серверу используйте внешний HTTPS URL только для `/webhooks/instagram`. Остальные маршруты оставьте во внутренней сети. Отключите журналирование строки запроса на прокси для webhook, поскольку Meta передаёт verify token в параметрах URL.
 
 Для подключения укажите HTTPS URL callback и тот же verify token в Meta и подпишитесь на поле `comments`. Перед включением подписки приложение должно быть развёрнуто и миграция `0003_run_sources` должна быть применена. После появления записей Instagram миграция блокирует откат, чтобы сохранить журнал.
+
+### Проверка токена Unified Login
+
+Для подключения OGEnius через `graph.facebook.com` добавьте в локальный `.env` значение `INSTAGRAM_ACCESS_TOKEN`, числовой Instagram Account ID из Meta в `INSTAGRAM_ACCOUNT_ID` и версию Graph API из Meta в `INSTAGRAM_GRAPH_VERSION`. Токен передаётся только в API-контейнер и не нужен для миграций или воркера. Сохраните локальный `.env` вне Git.
+
+Из каталога проекта выполните:
+
+```bash
+docker compose build api
+docker compose run --rm --no-deps api python -m app.integrations.instagram_graph --username ogenius.english
+```
+
+Команда делает один запрос на чтение `id,username` через Graph API и сверяет оба значения. Успех подтверждает доступ на чтение профиля. Доставку webhook и разрешения на ответы проверяют отдельно.

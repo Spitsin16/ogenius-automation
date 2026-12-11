@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     instagram_webhook_verify_token: SecretStr = SecretStr("")
     instagram_app_secret: SecretStr = SecretStr("")
     instagram_account_id: str = ""
+    instagram_access_token: SecretStr = SecretStr("")
+    instagram_graph_version: str = "v27.0"
 
     @property
     def database_url(self) -> URL:
