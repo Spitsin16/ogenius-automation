@@ -114,3 +114,22 @@ docker compose run --rm --no-deps api python -m app.integrations.instagram_graph
 ```
 
 Команда делает один запрос на чтение `id,username` через Graph API и сверяет оба значения. Успех подтверждает доступ на чтение профиля. Доставку webhook и разрешения на ответы проверяют отдельно.
+
+### Временный HTTPS-адрес для теста webhook
+
+Локальный запуск можно дополнить Cloudflare Quick Tunnel. Caddy пропускает только GET и POST на `/webhooks/instagram`. Панель, документация и остальные маршруты API остаются локальными. Этот вариант для теста. После перезапуска туннеля адрес может измениться.
+
+Добавьте App Secret приложения Meta в `INSTAGRAM_APP_SECRET` в локальном `.env`. Создайте отдельное случайное значение для `INSTAGRAM_WEBHOOK_VERIFY_TOKEN`, например с помощью `openssl rand -hex 32`. Затем выполните:
+
+```bash
+docker compose -f compose.yaml -f compose.webhook.yaml up -d --build
+docker compose -f compose.yaml -f compose.webhook.yaml logs webhook-tunnel
+```
+
+Возьмите из логов адрес `https://…trycloudflare.com` и добавьте `/webhooks/instagram`. В Meta укажите этот callback URL, значение `INSTAGRAM_WEBHOOK_VERIFY_TOKEN` и подпишитесь на поле `comments`. Проверка callback подтверждает доступность URL. Доставку события проверяйте отдельно тестовым комментарием под своей публикацией.
+
+Чтобы закрыть временный адрес и оставить приложение запущенным:
+
+```bash
+docker compose -f compose.yaml -f compose.webhook.yaml stop webhook-tunnel webhook-proxy
+```
