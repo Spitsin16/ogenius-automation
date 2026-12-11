@@ -1,4 +1,5 @@
 import hmac
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -14,6 +15,7 @@ from app.services.automation import simulate
 router = APIRouter(prefix="/webhooks/instagram", tags=["instagram"])
 Config = Annotated[Settings, Depends(get_settings)]
 MAX_BODY_BYTES = 1024 * 1024
+logger = logging.getLogger("uvicorn.error.instagram_webhook")
 
 
 @router.get("", response_class=PlainTextResponse)
@@ -49,12 +51,21 @@ async def receive_webhook(
         body.extend(chunk)
     data = bytes(body)
     if not valid_signature(data, signature, secret):
+        logger.warning("Instagram webhook: rejected invalid delivery signature")
         raise HTTPException(403)
     try:
         payload = Webhook.model_validate_json(data)
     except ValidationError:
+        logger.warning("Instagram webhook: rejected invalid delivery payload")
         raise HTTPException(400, "Invalid webhook payload.") from None
 
-    for comment in comments_from_webhook(payload, settings.instagram_account_id):
+    comments = list(comments_from_webhook(payload, settings.instagram_account_id))
+    logger.info(
+        "Instagram webhook: delivery accepted (entries=%d, account_entries=%d, eligible_comments=%d)",
+        len(payload.entry),
+        sum(entry.id == settings.instagram_account_id for entry in payload.entry),
+        len(comments),
+    )
+    for comment in comments:
         await simulate(session, comment, source="instagram_webhook")
     return {"status": "ok"}
