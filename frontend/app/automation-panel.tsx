@@ -1,0 +1,329 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
+
+type MediaType = "any" | "post" | "reel";
+type MatchMode = "word" | "exact" | "contains";
+type Scenario = {
+  id: number;
+  name: string;
+  enabled: boolean;
+  priority: number;
+  media_type: MediaType;
+  media_ids: string[];
+  match_mode: MatchMode;
+  keywords: string[];
+  public_reply: string | null;
+  direct_reply: string | null;
+  direct_url: string | null;
+};
+type Draft = Omit<Scenario, "id" | "media_ids" | "keywords"> & {
+  keywords: string;
+  media_ids: string;
+};
+type Run = {
+  id: number;
+  event_key: string;
+  comment: string;
+  media_type: Exclude<MediaType, "any">;
+  media_id: string | null;
+  scenario_name: string | null;
+  keyword: string | null;
+  actions: { type: "public_reply" | "private_reply"; message: string }[];
+  created_at: string;
+  duplicate: boolean;
+};
+
+const emptyDraft: Draft = {
+  name: "",
+  enabled: true,
+  priority: 100,
+  media_type: "any",
+  media_ids: "",
+  match_mode: "word",
+  keywords: "",
+  public_reply: "",
+  direct_reply: "",
+  direct_url: "",
+};
+const mediaLabels = { any: "Посты и Reels", post: "Пост", reel: "Reel" };
+
+function splitList(value: string) {
+  return [...new Set(value.split(/[,\n]/).map((part) => part.trim()).filter(Boolean))];
+}
+
+async function api<T>(path: string, method = "GET", data?: object): Promise<T> {
+  const response = await fetch(`/api/automation/${path}`, {
+    method,
+    headers: data ? { "Content-Type": "application/json" } : undefined,
+    body: data ? JSON.stringify(data) : undefined,
+  });
+  if (response.status === 204) return undefined as T;
+  const body = await response.json();
+  if (!response.ok) {
+    const detail = body.detail;
+    if (Array.isArray(detail)) {
+      throw new Error(detail.map((item) => {
+        const field = item.loc.slice(1).join(".");
+        return field ? `${field} · ${item.msg}` : item.msg.replace(/^Value error, /, "");
+      }).join("\n"));
+    }
+    throw new Error(typeof detail === "string" ? detail : `Ошибка API (${response.status})`);
+  }
+  return body;
+}
+
+function RunResult({ run }: { run: Run }) {
+  return (
+    <div className="space-y-3">
+      <p className="text-sm font-semibold">
+        {run.duplicate ? "Дубликат · показан предыдущий результат" : run.scenario_name ?? "Совпадений нет"}
+      </p>
+      {run.keyword && <p className="text-sm text-slate-400">Ключевое слово · {run.keyword}</p>}
+      {run.actions.map((action) => (
+        <div key={action.type} className="rounded-lg border border-slate-700/70 bg-slate-950/40 p-3">
+          <p className="mb-1 text-xs font-medium text-sky-300">
+            {action.type === "public_reply" ? "Публичный ответ" : "Сообщение в Direct"}
+          </p>
+          <p className="whitespace-pre-wrap break-words text-sm text-slate-200">{action.message}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function AutomationPanel() {
+  const [scenarios, setScenarios] = useState<Scenario[]>([]);
+  const [runs, setRuns] = useState<Run[]>([]);
+  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [initializing, setInitializing] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [simulating, setSimulating] = useState(false);
+  const [editorError, setEditorError] = useState("");
+  const [simulatorError, setSimulatorError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [eventKey, setEventKey] = useState("");
+  const [comment, setComment] = useState("");
+  const [mediaType, setMediaType] = useState<"post" | "reel">("reel");
+  const [mediaId, setMediaId] = useState("");
+  const [result, setResult] = useState<Run | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([api<Scenario[]>("scenarios"), api<Run[]>("runs")])
+      .then(([rules, history]) => {
+        if (active) {
+          setScenarios(rules);
+          setRuns(history);
+        }
+      })
+      .catch((error: Error) => { if (active) setLoadError(error.message); })
+      .finally(() => { if (active) setInitializing(false); });
+    return () => { active = false; };
+  }, []);
+
+  function update<K extends keyof Draft>(key: K, value: Draft[K]) {
+    setDraft((current) => ({ ...current, [key]: value }));
+  }
+
+  function edit(scenario?: Scenario) {
+    setEditing(scenario?.id ?? null);
+    if (!scenario) {
+      setDraft(emptyDraft);
+    } else {
+      const { id: _id, ...fields } = scenario;
+      setDraft({
+        ...fields,
+        keywords: scenario.keywords.join(", "),
+        media_ids: scenario.media_ids.join(", "),
+      });
+    }
+    setEditorError("");
+    setNotice("");
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setEditorError("");
+    setNotice("");
+    try {
+      const payload = {
+        ...draft,
+        keywords: splitList(draft.keywords),
+        media_ids: splitList(draft.media_ids),
+        public_reply: draft.public_reply?.trim() || null,
+        direct_reply: draft.direct_reply?.trim() || null,
+        direct_url: draft.direct_url?.trim() || null,
+      };
+      const scenario = await api<Scenario>(
+        editing === null ? "scenarios" : `scenarios/${editing}`,
+        editing === null ? "POST" : "PUT",
+        payload,
+      );
+      setScenarios((current) =>
+        [...current.filter((item) => item.id !== scenario.id), scenario]
+          .sort((a, b) => a.priority - b.priority || a.id - b.id),
+      );
+      edit(scenario);
+      setNotice("Сценарий сохранён.");
+    } catch (error) {
+      setEditorError((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove() {
+    if (editing === null || !window.confirm("Удалить сценарий? Записи о запусках сохранятся.")) return;
+    setSaving(true);
+    setEditorError("");
+    setNotice("");
+    try {
+      await api<void>(`scenarios/${editing}`, "DELETE");
+      setScenarios((current) => current.filter((item) => item.id !== editing));
+      edit();
+      setNotice("Сценарий удалён.");
+    } catch (error) {
+      setEditorError((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function test(event: FormEvent) {
+    event.preventDefault();
+    setSimulating(true);
+    setSimulatorError("");
+    try {
+      const run = await api<Run>("simulate", "POST", {
+        event_key: eventKey.trim() || crypto.randomUUID(),
+        comment,
+        media_type: mediaType,
+        media_id: mediaId.trim() || null,
+      });
+      setResult(run);
+      setRuns((current) => run.duplicate ? current : [run, ...current.filter((item) => item.id !== run.id)].slice(0, 50));
+    } catch (error) {
+      setResult(null);
+      setSimulatorError((error as Error).message);
+    } finally {
+      setSimulating(false);
+    }
+  }
+
+  return (
+    <div className="min-h-screen">
+      <header className="border-b border-slate-700/60 bg-slate-950/30">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-5 lg:px-8">
+          <h1 className="text-xl font-semibold tracking-tight">OGEnius Automation</h1>
+          <span className="rounded-full border border-sky-400/30 bg-sky-400/10 px-3 py-1 text-xs font-semibold text-sky-200">Тестовый режим</span>
+        </div>
+      </header>
+      <main className="mx-auto max-w-7xl space-y-6 px-5 py-7 lg:px-8">
+        {loadError && <p role="alert" className="text-rose-300">{loadError} Обновите страницу для повторной загрузки.</p>}
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+          <section className="panel space-y-5">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg font-semibold">Сценарии</h2>
+              <button type="button" className="secondary" disabled={saving} onClick={() => edit()}>Новый сценарий</button>
+            </div>
+            {initializing && <p className="hint">Загрузка…</p>}
+            {scenarios.length > 0 && (
+              <ul className="max-h-44 space-y-2 overflow-auto">
+                {scenarios.map((scenario) => (
+                  <li key={scenario.id}>
+                    <button type="button" disabled={saving} aria-pressed={editing === scenario.id}
+                      className="scenario-row" onClick={() => edit(scenario)}>
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{scenario.name}</span>
+                        <span className="block truncate text-xs text-slate-400">{mediaLabels[scenario.media_type]} · {scenario.keywords.join(", ")}</span>
+                      </span>
+                      <span className={scenario.enabled ? "shrink-0 text-xs text-emerald-300" : "shrink-0 text-xs text-slate-400"}>
+                        {scenario.enabled ? "Активен" : "Выключен"}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <form onSubmit={save} className="space-y-4">
+              <fieldset disabled={saving || initializing || !!loadError} className="space-y-4">
+                <label>Название<input required maxLength={100} value={draft.name} onChange={(e) => update("name", e.target.value)} placeholder="План подготовки к ОГЭ" /></label>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label>Тип публикации<select value={draft.media_type} onChange={(e) => update("media_type", e.target.value as MediaType)}>
+                    <option value="any">Все посты и Reels</option><option value="post">Только посты</option><option value="reel">Только Reels</option>
+                  </select></label>
+                  <label>Приоритет<input type="number" required min={0} max={9999} value={Number.isNaN(draft.priority) ? "" : draft.priority} onChange={(e) => update("priority", e.target.valueAsNumber)} /></label>
+                </div>
+                <p className="hint">При нескольких совпадениях первым срабатывает правило с меньшим числом.</p>
+                <label>ID публикаций <span className="hint">(по желанию)</span><input value={draft.media_ids} onChange={(e) => update("media_ids", e.target.value)} placeholder="Через запятую" /></label>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label>Ключевые слова<input required value={draft.keywords} onChange={(e) => update("keywords", e.target.value)} placeholder="план, подготовка" /></label>
+                  <label>Условие совпадения<select value={draft.match_mode} onChange={(e) => update("match_mode", e.target.value as MatchMode)}>
+                    <option value="word">Целое слово или фраза</option><option value="exact">Весь комментарий</option><option value="contains">Вхождение в текст</option>
+                  </select></label>
+                </div>
+                <label>Публичный ответ<textarea rows={2} maxLength={1000} value={draft.public_reply ?? ""} onChange={(e) => update("public_reply", e.target.value)} placeholder="Отправили план в Direct!" /></label>
+                <label>Сообщение в Direct<textarea rows={3} maxLength={1000} value={draft.direct_reply ?? ""} onChange={(e) => update("direct_reply", e.target.value)} placeholder="Привет! Вот твой план подготовки." /></label>
+                <label>Ссылка в Direct <span className="hint">(по желанию)</span><input type="url" maxLength={2048} value={draft.direct_url ?? ""} onChange={(e) => update("direct_url", e.target.value)} placeholder="https://…" /></label>
+                <label className="flex items-center gap-2"><input type="checkbox" checked={draft.enabled} onChange={(e) => update("enabled", e.target.checked)} />Сценарий активен</label>
+                <div className="flex flex-wrap gap-3">
+                  <button className="primary" type="submit">{saving ? "Сохранение…" : "Сохранить сценарий"}</button>
+                  {editing !== null && <button className="secondary text-rose-300" type="button" onClick={remove}>Удалить</button>}
+                </div>
+              </fieldset>
+              {editorError && <p className="error" role="alert">{editorError}</p>}
+              {notice && <p role="status" className="text-sm text-emerald-300">{notice}</p>}
+            </form>
+          </section>
+          <div className="space-y-6">
+            <section className="panel space-y-4">
+              <div>
+                <h2 className="text-lg font-semibold">Тест комментария</h2>
+                <p className="hint mt-1">Действия записываются в журнал. Instagram не подключён.</p>
+              </div>
+              <form onSubmit={test} className="space-y-4">
+                <label>Комментарий<textarea required rows={2} maxLength={2200} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Можно план?" /></label>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label>Тип публикации<select value={mediaType} onChange={(e) => setMediaType(e.target.value as "post" | "reel")}><option value="reel">Reel</option><option value="post">Пост</option></select></label>
+                  <label>ID публикации<input maxLength={255} value={mediaId} onChange={(e) => setMediaId(e.target.value)} placeholder="По желанию" /></label>
+                </div>
+                <label>ID события<input maxLength={255} value={eventKey} onChange={(e) => setEventKey(e.target.value)} placeholder="Автоматически, если оставить пустым" /></label>
+                <button className="primary" type="submit" disabled={simulating || initializing}>{simulating ? "Проверка…" : "Проверить комментарий"}</button>
+              </form>
+              {simulatorError && <p className="error" role="alert">{simulatorError}</p>}
+              {result && <div role="status" className="border-t border-slate-700/70 pt-4"><RunResult run={result} /></div>}
+            </section>
+            <section className="panel space-y-4">
+              <h2 className="text-lg font-semibold">Журнал запусков</h2>
+              {runs.length === 0 && !initializing && <p className="hint">Здесь появятся тестовые комментарии и результаты.</p>}
+              <ul className="max-h-96 space-y-2 overflow-auto">
+                {runs.map((run) => (
+                  <li key={run.id}>
+                    <details className="rounded-lg border border-slate-700/70 p-3">
+                      <summary className="cursor-pointer break-words text-sm">
+                        {run.comment}
+                        <span className="mt-1 block text-xs text-slate-400">
+                          {run.scenario_name ?? "Совпадений нет"} · {mediaLabels[run.media_type]} · {new Date(run.created_at).toLocaleString("ru-RU")}
+                        </span>
+                      </summary>
+                      <div className="mt-3 space-y-2">
+                        <p className="hint break-all">ID события · {run.event_key}</p>
+                        {run.media_id && <p className="hint break-all">ID публикации · {run.media_id}</p>}
+                        <RunResult run={run} />
+                      </div>
+                    </details>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}

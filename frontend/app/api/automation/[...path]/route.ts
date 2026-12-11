@@ -1,0 +1,46 @@
+type Context = { params: Promise<{ path: string[] }> };
+
+async function proxy(request: Request, { params }: Context) {
+  const subpath = (await params).path.join("/");
+  const method = request.method;
+  const allowed =
+    (subpath === "scenarios" && ["GET", "POST"].includes(method)) ||
+    (/^scenarios\/\d+$/.test(subpath) && ["PUT", "DELETE"].includes(method)) ||
+    (subpath === "simulate" && method === "POST") ||
+    (subpath === "runs" && method === "GET");
+  if (!allowed) {
+    return Response.json({ detail: "Маршрут недоступен." }, { status: 404 });
+  }
+
+  const writesJson = method === "POST" || method === "PUT";
+  const requestUrl = new URL(request.url);
+  const origin = request.headers.get("origin");
+  const host = request.headers.get("host") ?? requestUrl.host;
+  if (method !== "GET" && origin && origin !== `${requestUrl.protocol}//${host}`) {
+    return Response.json({ detail: "Запрос с другого сайта." }, { status: 403 });
+  }
+  if (writesJson && request.headers.get("content-type")?.split(";")[0] !== "application/json") {
+    return Response.json({ detail: "Ожидается JSON." }, { status: 415 });
+  }
+
+  const apiUrl = process.env.INTERNAL_API_URL ?? "http://127.0.0.1:8000";
+  const target = new URL(`/api/automation/${subpath}${requestUrl.search}`, apiUrl);
+  try {
+    const response = await fetch(target, {
+      method,
+      headers: writesJson ? { "Content-Type": "application/json" } : undefined,
+      body: writesJson ? await request.text() : undefined,
+      signal: AbortSignal.timeout(8000),
+      cache: "no-store",
+    });
+    if (response.status === 204) return new Response(null, { status: 204 });
+    return new Response(response.body, {
+      status: response.status,
+      headers: { "Content-Type": "application/json" },
+    });
+  } catch {
+    return Response.json({ detail: "API недоступен. Проверьте запуск сервисов." }, { status: 503 });
+  }
+}
+
+export { proxy as GET, proxy as POST, proxy as PUT, proxy as DELETE };

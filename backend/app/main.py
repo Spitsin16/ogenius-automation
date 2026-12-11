@@ -1,0 +1,25 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from redis.asyncio import Redis
+
+from app.api.automation import router as automation_router
+from app.api.health import router
+from app.core.settings import get_settings
+from app.db.session import engine
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    async with Redis.from_url(get_settings().redis_url.get_secret_value()) as redis:
+        app.state.redis = redis
+        try:
+            yield
+        finally:
+            await engine.dispose()
+
+
+app = FastAPI(title="OGEnius Automation", lifespan=lifespan)
+app.include_router(router)
+
+app.include_router(automation_router)
