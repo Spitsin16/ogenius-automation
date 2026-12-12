@@ -136,3 +136,37 @@ def test_messages_accept_payload_and_exact_typed_fallback():
         ("text", "200", "", 1, "start"),
         ("ready", "200", "", 1, "check"),
     ]
+
+
+def test_embedded_direct_sends_cover_and_postback_inside_template():
+    requests = []
+
+    async def run():
+        settings = Settings(postgres_password="test", instagram_account_id="100", instagram_access_token="test")
+
+        def respond(request):
+            requests.append(json.loads(request.content))
+            return httpx.Response(200, json={"recipient_id": "200", "message_id": "mid.1"})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+            graph = InstagramDelivery(http, settings)
+            await graph.send_card(
+                {"comment_id": "42"}, "100 слов к ОГЭ", "PDF от OGEnius",
+                "https://example.com/cover.jpg",
+                {"type": "postback", "title": "Да", "payload": "ogenius:follow:start:ABCDEF1234567890"},
+            )
+            await graph.send_button({"id": "200"}, "Подпишись", {
+                "type": "postback", "title": "Готово ✅", "payload": "ogenius:follow:check:ABCDEF1234567890",
+            })
+
+    asyncio.run(run())
+    card = requests[0]["message"]["attachment"]["payload"]["elements"][0]
+    assert card["image_url"] == "https://example.com/cover.jpg"
+    assert card["buttons"][0]["title"] == "Да"
+    assert requests[1]["message"]["attachment"]["payload"]["buttons"][0]["title"] == "Готово ✅"
+
+
+def test_embedded_mode_requires_a_pdf_url():
+    with pytest.raises(ValueError, match="Добавьте ссылку"):
+        ScenarioInput(name="Тест", keywords=["план"], direct_reply="PDF",
+                      require_follow=True, direct_card_buttons=True)

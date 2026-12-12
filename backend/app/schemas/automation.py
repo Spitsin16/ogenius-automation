@@ -28,6 +28,7 @@ class ScenarioInput(BaseModel):
     opening_title: CardText | None = None
     opening_subtitle: CardText | None = None
     opening_image_url: HttpUrl | None = None
+    direct_card_buttons: bool = False
 
     @model_validator(mode="after")
     def validate_actions(self):
@@ -42,6 +43,11 @@ class ScenarioInput(BaseModel):
             or self.opening_image_url.password
         ):
             raise ValueError("Для обложки укажите HTTPS-ссылку на изображение без логина и пароля.")
+        if self.direct_card_buttons and self.require_follow:
+            if not self.direct_url:
+                raise ValueError("Добавьте ссылку, чтобы показать кнопку «Открыть материал».")
+            if any(len(text or "") > 640 for text in (self.direct_reply, self.follow_prompt, self.follow_retry)):
+                raise ValueError("В сообщении со встроенной кнопкой может быть до 640 символов.")
         if self.direct_url:
             if not self.direct_reply:
                 raise ValueError("Для ссылки нужен текст сообщения в Direct.")

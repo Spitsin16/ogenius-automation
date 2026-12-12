@@ -26,6 +26,7 @@ type Scenario = {
   opening_title: string | null;
   opening_subtitle: string | null;
   opening_image_url: string | null;
+  direct_card_buttons: boolean;
 };
 type Draft = Omit<Scenario, "id" | "media_ids" | "keywords"> & {
   keywords: string;
@@ -70,6 +71,7 @@ const emptyDraft: Draft = {
   opening_title: "",
   opening_subtitle: "",
   opening_image_url: "",
+  direct_card_buttons: false,
 };
 const mediaLabels = { any: "Посты и Reels", post: "Пост", reel: "Reel" };
 
@@ -106,6 +108,12 @@ function validateStep(draft: Draft, step: number) {
     }
     if ((draft.require_follow || draft.direct_url?.trim()) && !draft.direct_reply?.trim()) {
       return "Добавьте текст сообщения с материалом.";
+    }
+    if (draft.require_follow && draft.direct_card_buttons) {
+      if (!draft.direct_url?.trim()) return "Добавьте ссылку, чтобы показать кнопку «Открыть материал».";
+      if ([draft.direct_reply, draft.follow_prompt, draft.follow_retry].some((text) => (text?.trim().length ?? 0) > 640)) {
+        return "Сократите сообщения со встроенными кнопками до 640 символов.";
+      }
     }
     for (const [label, value] of [["Ссылка на материал", draft.direct_url], ["Ссылка на обложку", draft.opening_image_url]] as const) {
       if (!value?.trim()) continue;
@@ -439,9 +447,15 @@ export function AutomationPanel() {
                   <label className="flex items-center gap-2"><input type="checkbox" checked={draft.require_follow} onChange={(e) => update("require_follow", e.target.checked)} />Выдавать материал после проверки подписки</label>
                   {draft.require_follow && (
                     <div className="space-y-3 rounded-lg border border-slate-700/70 p-3">
+                      <label>Как расположить кнопки
+                        <select value={draft.direct_card_buttons ? "card" : "quick"} onChange={(e) => update("direct_card_buttons", e.target.value === "card")}>
+                          <option value="quick">Быстрые ответы под сообщением</option>
+                          <option value="card">Карточки с кнопками внутри</option>
+                        </select>
+                      </label>
                       <label>Заголовок карточки с кнопкой «Да»<input maxLength={80} value={draft.opening_title ?? ""} onChange={(e) => update("opening_title", e.target.value)} placeholder="Хочешь получить 100 слов для ОГЭ?" /></label>
                       <label>Подзаголовок <span className="hint">(по желанию)</span><input maxLength={80} value={draft.opening_subtitle ?? ""} onChange={(e) => update("opening_subtitle", e.target.value)} placeholder="Бесплатный PDF от OGEnius" /></label>
-                      <label>Ссылка на обложку <span className="hint">(после «Да», по желанию)</span><input type="url" maxLength={2048} value={draft.opening_image_url ?? ""} onChange={(e) => update("opening_image_url", e.target.value)} placeholder="https://…/cover.jpg" /></label>
+                      <label>Ссылка на обложку <span className="hint">{draft.direct_card_buttons ? "(в первой карточке, по желанию)" : "(после «Да», по желанию)"}</span><input type="url" maxLength={2048} value={draft.opening_image_url ?? ""} onChange={(e) => update("opening_image_url", e.target.value)} placeholder="https://…/cover.jpg" /></label>
                       <label>Просьба подписаться с кнопкой «Готово»
                         <textarea rows={2} maxLength={850} value={draft.follow_prompt ?? ""} onChange={(e) => update("follow_prompt", e.target.value)} placeholder="Подпишись на наш профиль и нажми «Готово», чтобы забрать материал." />
                       </label>

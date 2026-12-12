@@ -29,6 +29,7 @@ class Scenario(Base):
     opening_title: Mapped[str | None] = mapped_column(String(80))
     opening_subtitle: Mapped[str | None] = mapped_column(String(80))
     opening_image_url: Mapped[str | None] = mapped_column(Text)
+    direct_card_buttons: Mapped[bool] = mapped_column(Boolean)
 
 
 class SimulationRun(Base):

@@ -95,6 +95,25 @@ class InstagramDelivery:
             "quick_replies": [{"content_type": "text", "title": title, "payload": payload}],
         })
 
+    async def send_card(
+        self,
+        recipient: dict[str, str],
+        title: str,
+        subtitle: str,
+        image_url: str,
+        button: dict[str, str],
+    ) -> str:
+        element = {"title": title, "buttons": [button]}
+        if subtitle:
+            element["subtitle"] = subtitle
+        if image_url:
+            element["image_url"] = image_url
+        return await self.send_direct(recipient, {
+            "attachment": {"type": "template", "payload": {
+                "template_type": "generic", "elements": [element],
+            }},
+        })
+
     async def send_image(self, recipient: dict[str, str], url: str) -> str:
         return await self.send_direct(recipient, {
             "attachment": {"type": "image", "payload": {"url": url}},
