@@ -38,8 +38,11 @@ async def verify_webhook(
 ):
     expected = settings.instagram_webhook_verify_token.get_secret_value()
     if not expected or not settings.instagram_app_secret.get_secret_value() or not settings.instagram_account_id:
+        logger.warning("Instagram webhook verification unavailable: configuration incomplete")
         raise HTTPException(404)
-    if mode != "subscribe" or not hmac.compare_digest(token.encode(), expected.encode()):
+    verified = mode == "subscribe" and hmac.compare_digest(token.encode(), expected.encode())
+    logger.info("Instagram webhook verification request: accepted=%s", verified)
+    if not verified:
         raise HTTPException(403)
     return challenge
 
