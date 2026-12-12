@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from redis.asyncio import Redis
 
 from app.api.automation import router as automation_router
+from app.api.assets import router as assets_router
 from app.api.health import router
 from app.api.instagram_webhook import router as instagram_webhook_router
 from app.core.settings import get_settings
@@ -23,4 +24,5 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="OGEnius Automation", lifespan=lifespan)
 app.include_router(router)
 app.include_router(automation_router)
+app.include_router(assets_router)
 app.include_router(instagram_webhook_router)

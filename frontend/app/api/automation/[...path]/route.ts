@@ -7,6 +7,7 @@ async function proxy(request: Request, { params }: Context) {
     (subpath === "scenarios" && ["GET", "POST"].includes(method)) ||
     (/^scenarios\/\d+$/.test(subpath) && ["PUT", "DELETE"].includes(method)) ||
     (subpath === "simulate" && method === "POST") ||
+    (subpath === "assets" && method === "POST") ||
     (["runs", "publications", "delivery-mode"].includes(subpath) && method === "GET");
   if (!allowed) {
     return Response.json({ detail: "Маршрут недоступен." }, { status: 404 });
@@ -19,8 +20,12 @@ async function proxy(request: Request, { params }: Context) {
   if (method !== "GET" && origin && origin !== `${requestUrl.protocol}//${host}`) {
     return Response.json({ detail: "Запрос с другого сайта." }, { status: 403 });
   }
-  if (writesJson && request.headers.get("content-type")?.split(";")[0] !== "application/json") {
+  const isImage = subpath === "assets" && method === "POST";
+  if (writesJson && !isImage && request.headers.get("content-type")?.split(";")[0] !== "application/json") {
     return Response.json({ detail: "Ожидается JSON." }, { status: 415 });
+  }
+  if (isImage && (!request.headers.get("content-type")?.startsWith("image/") || Number(request.headers.get("content-length") ?? 0) > 5 * 1024 * 1024)) {
+    return Response.json({ detail: "Выберите изображение JPEG, PNG или WebP до 5 МБ." }, { status: 413 });
   }
 
   const apiUrl = process.env.INTERNAL_API_URL ?? "http://127.0.0.1:8000";
@@ -28,8 +33,8 @@ async function proxy(request: Request, { params }: Context) {
   try {
     const response = await fetch(target, {
       method,
-      headers: writesJson ? { "Content-Type": "application/json" } : undefined,
-      body: writesJson ? await request.text() : undefined,
+      headers: writesJson ? { "Content-Type": request.headers.get("content-type") ?? "application/json" } : undefined,
+      body: isImage ? await request.arrayBuffer() : writesJson ? await request.text() : undefined,
       signal: AbortSignal.timeout(8000),
       cache: "no-store",
     });

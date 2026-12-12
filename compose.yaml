@@ -10,6 +10,7 @@ x-backend: &backend
     REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
     INSTAGRAM_MODE: ${INSTAGRAM_MODE:-mock}
     INSTAGRAM_LIVE_SEND: ${INSTAGRAM_LIVE_SEND:-false}
+    PUBLIC_ASSET_BASE_URL: ${PUBLIC_ASSET_BASE_URL:-}
 
 services:
   db:
@@ -46,6 +47,8 @@ services:
 
   api:
     <<: *backend
+    volumes:
+      - asset-data:/app/uploads
     environment:
       <<: *backend-env
       INSTAGRAM_WEBHOOK_VERIFY_TOKEN: ${INSTAGRAM_WEBHOOK_VERIFY_TOKEN:-}
@@ -104,3 +107,4 @@ services:
 volumes:
   postgres-data:
   redis-data:
+  asset-data:

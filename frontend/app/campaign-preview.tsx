@@ -46,7 +46,7 @@ export function CampaignPreview({ settings }: { settings: PreviewSettings }) {
             {settings.require_follow && (
               <>
                 <div className="max-w-[90%] overflow-hidden rounded-xl border border-slate-700/80 bg-slate-800">
-                  {embedded && cover?.startsWith("https://") && (
+                  {embedded && (cover?.startsWith("https://") || cover?.startsWith("blob:")) && (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img alt="Обложка материала" src={cover} referrerPolicy="no-referrer" className="max-h-44 w-full object-cover" />
                   )}
@@ -58,7 +58,7 @@ export function CampaignPreview({ settings }: { settings: PreviewSettings }) {
                 </div>
                 {!embedded && !started && startButton(false)}
                 {started && <span className="ml-auto block w-fit rounded-xl bg-sky-300 px-3 py-1.5 text-sm font-medium text-slate-950">Да</span>}
-                {!embedded && started && cover?.startsWith("https://") && (
+                {!embedded && started && (cover?.startsWith("https://") || cover?.startsWith("blob:")) && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img alt="Обложка материала" src={cover} referrerPolicy="no-referrer" className="max-h-44 max-w-[90%] rounded-xl object-cover" />
                 )}

@@ -192,6 +192,8 @@ export function AutomationPanel() {
   const [page, setPage] = useState<"editor" | "runs">("editor");
   const [initializing, setInitializing] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [simulating, setSimulating] = useState(false);
   const [editorError, setEditorError] = useState("");
   const [simulatorError, setSimulatorError] = useState("");
@@ -202,6 +204,10 @@ export function AutomationPanel() {
   const [mediaType, setMediaType] = useState<"post" | "reel">("reel");
   const [mediaId, setMediaId] = useState("");
   const [result, setResult] = useState<Run | null>(null);
+
+  useEffect(() => () => {
+    if (previewImage?.startsWith("blob:")) URL.revokeObjectURL(previewImage);
+  }, [previewImage]);
 
   useEffect(() => {
     let active = true;
@@ -226,6 +232,7 @@ export function AutomationPanel() {
   }
 
   function edit(scenario?: Scenario) {
+    setPreviewImage(null);
     setPage("editor");
     setStep(0);
     setEditing(scenario?.id ?? null);
@@ -241,6 +248,34 @@ export function AutomationPanel() {
     }
     setEditorError("");
     setNotice("");
+  }
+
+  async function uploadImage(file: File | undefined) {
+    if (!file) return;
+    if (!(["image/jpeg", "image/png", "image/webp"].includes(file.type)) || file.size > 5 * 1024 * 1024) {
+      setEditorError("Выберите JPEG, PNG или WebP до 5 МБ.");
+      return;
+    }
+    setUploadingImage(true);
+    setEditorError("");
+    const localUrl = URL.createObjectURL(file);
+    setPreviewImage(localUrl);
+    try {
+      const response = await fetch("/api/automation/assets", {
+        method: "POST",
+        headers: { "Content-Type": file.type },
+        body: file,
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || "Не удалось загрузить изображение.");
+      update("opening_image_url", result.url);
+      setNotice("Обложка загружена. Сохраните сценарий.");
+    } catch (error) {
+      setPreviewImage(null);
+      setEditorError((error as Error).message);
+    } finally {
+      setUploadingImage(false);
+    }
   }
 
   function goToStep(next: number) {
@@ -413,7 +448,7 @@ export function AutomationPanel() {
                 </nav>
               </div>
               <form noValidate onSubmit={save} className="space-y-4">
-                <fieldset disabled={saving || initializing || !!loadError} className="space-y-4">
+                <fieldset disabled={saving || uploadingImage || initializing || !!loadError} className="space-y-4">
                 <section hidden={step !== 0} className="space-y-4">
                   <h3 className="text-base font-semibold">Выберите пост и ключевое слово</h3>
                   <label>Название сценария<input required maxLength={100} value={draft.name} onChange={(e) => update("name", e.target.value)} placeholder="100 слов для ОГЭ" /></label>
@@ -455,7 +490,12 @@ export function AutomationPanel() {
                       </label>
                       <label>Заголовок карточки с кнопкой «Да»<input maxLength={80} value={draft.opening_title ?? ""} onChange={(e) => update("opening_title", e.target.value)} placeholder="Хочешь получить 100 слов для ОГЭ?" /></label>
                       <label>Подзаголовок <span className="hint">(по желанию)</span><input maxLength={80} value={draft.opening_subtitle ?? ""} onChange={(e) => update("opening_subtitle", e.target.value)} placeholder="Бесплатный PDF от OGEnius" /></label>
-                      <label>Ссылка на обложку <span className="hint">{draft.direct_card_buttons ? "(в первой карточке, по желанию)" : "(после «Да», по желанию)"}</span><input type="url" maxLength={2048} value={draft.opening_image_url ?? ""} onChange={(e) => update("opening_image_url", e.target.value)} placeholder="https://…/cover.jpg" /></label>
+                      <label>Обложка <span className="hint">{draft.direct_card_buttons ? "(в первой карточке, по желанию)" : "(после «Да», по желанию)"}</span>
+                        <input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploadingImage} onChange={(e) => { void uploadImage(e.target.files?.[0]); e.target.value = ""; }} />
+                      </label>
+                      {uploadingImage && <p className="hint">Загружаем обложку…</p>}
+                      {draft.opening_image_url && <button className="secondary" type="button" onClick={() => { update("opening_image_url", ""); setPreviewImage(null); }}>Убрать обложку</button>}
+                      <details><summary className="cursor-pointer text-sm">Вставить ссылку на изображение</summary><input type="url" maxLength={2048} value={draft.opening_image_url ?? ""} onChange={(e) => { update("opening_image_url", e.target.value); setPreviewImage(null); }} placeholder="https://…/cover.jpg" /></details>
                       <label>Просьба подписаться с кнопкой «Готово»
                         <textarea rows={2} maxLength={850} value={draft.follow_prompt ?? ""} onChange={(e) => update("follow_prompt", e.target.value)} placeholder="Подпишись на наш профиль и нажми «Готово», чтобы забрать материал." />
                       </label>
@@ -488,7 +528,7 @@ export function AutomationPanel() {
             )}
             </section>
             <div className="min-w-0">
-              <CampaignPreview key={editing ?? "new"} settings={draft} />
+              <CampaignPreview key={editing ?? "new"} settings={{ ...draft, opening_image_url: previewImage || draft.opening_image_url }} />
             </div>
           </div>
         ) : (
