@@ -2,11 +2,11 @@ import hmac
 import logging
 from typing import Annotated
 
-from starlette.concurrency import run_in_threadpool
-
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
+from kombu.exceptions import OperationalError
 from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from app.api.automation import Database
 from app.core.settings import Settings, get_settings
@@ -19,6 +19,14 @@ router = APIRouter(prefix="/webhooks/instagram", tags=["instagram"])
 Config = Annotated[Settings, Depends(get_settings)]
 MAX_BODY_BYTES = 1024 * 1024
 logger = logging.getLogger("uvicorn.error.instagram_webhook")
+
+
+async def enqueue_delivery(task, *args) -> None:
+    try:
+        await run_in_threadpool(task.apply_async, args=args, retry=False)
+    except OperationalError:
+        logger.warning("Instagram webhook: queue unavailable, delivery not acknowledged")
+        raise HTTPException(503, "Delivery queue unavailable.") from None
 
 
 @router.get("", response_class=PlainTextResponse)
@@ -73,10 +81,10 @@ async def receive_webhook(
         if settings.instagram_live_send:
             run = await simulate(session, comment, source="instagram_webhook", live_send=True)
             if any(action.status == "queued" for action in run.actions):
-                await run_in_threadpool(process_comment_replies.delay, run.id)
+                await enqueue_delivery(process_comment_replies, run.id)
         else:
             await simulate(session, comment, source="instagram_webhook")
     if settings.instagram_live_send:
         for delivery in follow_messages(payload, settings.instagram_account_id):
-            await run_in_threadpool(process_follow_reply.delay, *delivery)
+            await enqueue_delivery(process_follow_reply, *delivery)
     return {"status": "ok"}

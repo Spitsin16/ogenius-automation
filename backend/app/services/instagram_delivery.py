@@ -10,8 +10,16 @@ from app.models.automation import FollowRequest, Scenario, SimulationRun
 from app.repositories.events import register_event
 
 
-DEFAULT_PROMPT = "Подпишись на наш профиль и отправь код ответным сообщением, чтобы получить материал."
-FOLLOW_RETRY = "Пока не вижу подписку. Подпишись и отправь этот же код ещё раз."
+DEFAULT_TITLE = "Хочешь получить материал от OGEnius?"
+DEFAULT_PROMPT = "Подпишись на наш профиль и нажми «Готово», чтобы забрать материал."
+FOLLOW_RETRY = "Пока не вижу подписку. Подпишись и нажми «Готово» ещё раз."
+START_TITLE = "Да"
+CHECK_TITLE = "Готово ✅"
+MATERIAL_TITLE = "Открыть материал"
+
+
+class FollowRecipientPending(Exception):
+    pass
 
 
 def plan_actions(session: AsyncSession, run: SimulationRun, scenario: Scenario, live: bool) -> None:
@@ -29,17 +37,39 @@ def plan_actions(session: AsyncSession, run: SimulationRun, scenario: Scenario, 
         run.actions.append({"type": "private_reply", "message": material, "status": status})
         return
 
-    code = token_hex(8).upper() if live else "ТЕСТОВЫЙ-КОД"
     if live:
-        session.add(FollowRequest(code=code, run_id=run.id))
-    prompt = scenario.follow_prompt or DEFAULT_PROMPT
+        session.add(FollowRequest(code=token_hex(8).upper(), run_id=run.id))
     run.actions.extend([
-        {"type": "private_reply", "message": f"{prompt}\n\nКод: {code}", "status": status},
+        {
+            "type": "private_reply", "message": scenario.opening_title or DEFAULT_TITLE, "status": status,
+            "subtitle": scenario.opening_subtitle or "", "image_url": scenario.opening_image_url or "",
+            "button_title": START_TITLE,
+        },
+        {
+            "type": "follow_prompt", "message": scenario.follow_prompt or DEFAULT_PROMPT,
+            "status": "waiting" if live else "preview", "button_title": CHECK_TITLE,
+        },
         {
             "type": "follow_material", "message": material, "status": "waiting" if live else "preview",
             "retry_message": scenario.follow_retry or FOLLOW_RETRY,
+            "material_text": scenario.direct_reply, "material_url": scenario.direct_url or "",
+            **({"button_title": MATERIAL_TITLE} if scenario.direct_url and len(scenario.direct_reply) <= 640 else {}),
         },
     ])
+
+
+def postback_button(title: str, step: str, code: str) -> dict[str, str]:
+    return {"type": "postback", "title": title, "payload": f"ogenius:follow:{step}:{code}"}
+
+
+async def follow_request(session: AsyncSession, run_id: int) -> FollowRequest | None:
+    return await session.scalar(select(FollowRequest).where(FollowRequest.run_id == run_id))
+
+
+def skip_follow_actions(run: SimulationRun) -> None:
+    for kind in ("follow_prompt", "follow_material"):
+        if action_of(run, kind):
+            replace_status(run, kind, "skipped")
 
 
 def replace_status(run: SimulationRun, kind: str, status: str, error: str | None = None) -> None:
@@ -73,16 +103,25 @@ async def send_comment_replies(run_id: int, graph: InstagramDelivery) -> None:
                 continue
             if not await active_for_delivery(session, run):
                 replace_status(run, kind, "skipped")
-                if kind == "private_reply" and action_of(run, "follow_material"):
-                    replace_status(run, "follow_material", "skipped")
+                if kind == "private_reply":
+                    skip_follow_actions(run)
                 continue
             replace_status(run, kind, "sending")
             comment_id, message = run.event_key, action["message"]
+            request = await follow_request(session, run_id) if kind == "private_reply" and action.get("button_title") else None
+            code = request.code if request else None
 
         status, error, recipient_id = "sent", None, None
         try:
             if kind == "public_reply":
                 await graph.reply_to_comment(comment_id, message)
+            elif action.get("button_title"):
+                if not code:
+                    raise DeliveryError("Не найден запрос на проверку подписки.")
+                recipient_id = await graph.send_card(
+                    {"comment_id": comment_id}, message, action["subtitle"], action["image_url"],
+                    START_TITLE, postback_button(START_TITLE, "start", code)["payload"],
+                )
             else:
                 recipient_id = await graph.send_message({"comment_id": comment_id}, message)
         except DeliveryError as exc:
@@ -93,15 +132,16 @@ async def send_comment_replies(run_id: int, graph: InstagramDelivery) -> None:
             run = await session.get(SimulationRun, run_id, with_for_update=True)
             replace_status(run, kind, status, error)
             if kind == "private_reply" and action_of(run, "follow_material"):
-                request = await session.scalar(select(FollowRequest).where(FollowRequest.run_id == run_id))
+                request = await follow_request(session, run_id)
                 if status == "sent":
                     request.recipient_id = recipient_id
                 else:
-                    replace_status(run, "follow_material", "skipped")
+                    skip_follow_actions(run)
 
 
 async def verify_follow(
-    message_id: str, sender_id: str, code: str, received_at_ms: int, graph: InstagramDelivery
+    message_id: str, sender_id: str, code: str, received_at_ms: int, graph: InstagramDelivery,
+    step: str = "check",
 ) -> None:
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     if not 0 <= now_ms - received_at_ms < 24 * 60 * 60 * 1000:
@@ -109,21 +149,49 @@ async def verify_follow(
 
     async with Session.begin() as session:
         gate = await session.get(FollowRequest, code)
-        if gate is None or gate.recipient_id != sender_id:
+        if gate is None:
             return
         run = await session.get(SimulationRun, gate.run_id, with_for_update=True)
+        await session.refresh(gate)
+        if gate.recipient_id is None:
+            initial = action_of(run, "private_reply")
+            if initial and initial.get("status") == "sending":
+                raise FollowRecipientPending
+            return
+        if gate.recipient_id != sender_id:
+            return
+        prompt = action_of(run, "follow_prompt")
         action = action_of(run, "follow_material")
         if not action or action.get("status") != "waiting":
             return
+        if step == "start" and (not prompt or prompt.get("status") not in {"waiting", "failed"}):
+            return
+        if step == "check" and prompt and prompt.get("status") != "sent":
+            return
         if run.created_at < datetime.now(timezone.utc) - timedelta(days=7):
-            replace_status(run, "follow_material", "skipped", "Срок действия кода истёк.")
+            skip_follow_actions(run)
             return
         if not await active_for_delivery(session, run):
-            replace_status(run, "follow_material", "skipped")
+            skip_follow_actions(run)
             return
         if not await register_event(session, "instagram_message", message_id):
             return
         run_id = run.id
+        if step == "start":
+            replace_status(run, "follow_prompt", "sending")
+            prompt_text = prompt["message"]
+
+    if step == "start":
+        try:
+            await graph.send_button({"id": sender_id}, prompt_text, postback_button(CHECK_TITLE, "check", code))
+        except DeliveryError as exc:
+            status, error = ("unknown" if exc.unknown else "failed"), str(exc)
+        else:
+            status, error = "sent", None
+        async with Session.begin() as session:
+            run = await session.get(SimulationRun, run_id, with_for_update=True)
+            replace_status(run, "follow_prompt", status, error)
+        return
 
     try:
         follows = await graph.follows_account(sender_id)
@@ -140,10 +208,20 @@ async def verify_follow(
         if action.get("status") != "waiting" or not await active_for_delivery(session, run):
             return
         message = action["message"] if follows else action.get("retry_message", FOLLOW_RETRY)
+        if follows and action.get("button_title") and action.get("material_url"):
+            button = {"type": "web_url", "title": MATERIAL_TITLE, "url": action["material_url"]}
+            message = action["material_text"]
+        elif not follows:
+            button = postback_button(CHECK_TITLE, "check", code)
+        else:
+            button = None
         replace_status(run, "follow_material", "sending" if follows else "waiting")
 
     try:
-        await graph.send_message({"id": sender_id}, message)
+        if button:
+            await graph.send_button({"id": sender_id}, message, button)
+        else:
+            await graph.send_message({"id": sender_id}, message)
     except DeliveryError as exc:
         status = "unknown" if exc.unknown else "failed"
         error = str(exc)

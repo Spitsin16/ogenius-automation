@@ -26,6 +26,9 @@ class Scenario(Base):
     require_follow: Mapped[bool] = mapped_column(Boolean)
     follow_prompt: Mapped[str | None] = mapped_column(Text)
     follow_retry: Mapped[str | None] = mapped_column(Text)
+    opening_title: Mapped[str | None] = mapped_column(String(80))
+    opening_subtitle: Mapped[str | None] = mapped_column(String(80))
+    opening_image_url: Mapped[str | None] = mapped_column(Text)
 
 
 class SimulationRun(Base):

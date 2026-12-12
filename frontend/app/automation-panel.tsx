@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { CampaignPreview } from "./campaign-preview";
 import { PublicationPicker } from "./publication-picker";
 
 type MediaType = "any" | "post" | "reel";
@@ -22,6 +23,9 @@ type Scenario = {
   require_follow: boolean;
   follow_prompt: string | null;
   follow_retry: string | null;
+  opening_title: string | null;
+  opening_subtitle: string | null;
+  opening_image_url: string | null;
 };
 type Draft = Omit<Scenario, "id" | "media_ids" | "keywords"> & {
   keywords: string;
@@ -37,10 +41,12 @@ type Run = {
   scenario_name: string | null;
   keyword: string | null;
   actions: {
-    type: "public_reply" | "private_reply" | "follow_material";
+    type: "public_reply" | "private_reply" | "follow_prompt" | "follow_material";
     message: string;
     status?: keyof typeof actionStatuses;
     error?: string | null;
+    button_title?: string | null;
+    subtitle?: string | null;
   }[];
   created_at: string;
   duplicate: boolean;
@@ -61,12 +67,16 @@ const emptyDraft: Draft = {
   require_follow: false,
   follow_prompt: "",
   follow_retry: "",
+  opening_title: "",
+  opening_subtitle: "",
+  opening_image_url: "",
 };
 const mediaLabels = { any: "Посты и Reels", post: "Пост", reel: "Reel" };
 
 const actionLabels = {
   public_reply: "Публичный ответ",
   private_reply: "Первое сообщение в Direct",
+  follow_prompt: "Просьба подписаться",
   follow_material: "Материал после проверки подписки",
 };
 const actionStatuses = {
@@ -118,6 +128,8 @@ function RunResult({ run }: { run: Run }) {
             {actionLabels[action.type]} · {actionStatuses[action.status ?? "preview"]}
           </p>
           <p className="whitespace-pre-wrap break-words text-sm text-slate-200">{action.message}</p>
+          {action.subtitle && <p className="hint mt-1">{action.subtitle}</p>}
+          {action.button_title && <p className="hint mt-1">Кнопка «{action.button_title}»</p>}
           {action.error && <p className="mt-1 text-xs text-rose-300">{action.error}</p>}
         </div>
       ))}
@@ -197,6 +209,9 @@ export function AutomationPanel() {
         direct_url: draft.direct_url?.trim() || null,
         follow_prompt: draft.follow_prompt?.trim() || null,
         follow_retry: draft.follow_retry?.trim() || null,
+        opening_title: draft.opening_title?.trim() || null,
+        opening_subtitle: draft.opening_subtitle?.trim() || null,
+        opening_image_url: draft.opening_image_url?.trim() || null,
       };
       const scenario = await api<Scenario>(
         editing === null ? "scenarios" : `scenarios/${editing}`,
@@ -291,41 +306,56 @@ export function AutomationPanel() {
             )}
             <form onSubmit={save} className="space-y-4">
               <fieldset disabled={saving || initializing || !!loadError} className="space-y-4">
-                <label>Название<input required maxLength={100} value={draft.name} onChange={(e) => update("name", e.target.value)} placeholder="План подготовки к ОГЭ" /></label>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label>Тип публикации<select value={draft.media_type} onChange={(e) => update("media_type", e.target.value as MediaType)}>
-                    <option value="any">Все посты и Reels</option><option value="post">Только посты</option><option value="reel">Только Reels</option>
-                  </select></label>
-                  <label>Приоритет<input type="number" required min={0} max={9999} value={Number.isNaN(draft.priority) ? "" : draft.priority} onChange={(e) => update("priority", e.target.valueAsNumber)} /></label>
-                </div>
-                <p className="hint">При нескольких совпадениях первым срабатывает правило с меньшим числом.</p>
-                <PublicationPicker
-                  selected={splitList(draft.media_ids)}
-                  onChange={(ids) => update("media_ids", ids.join(", "))}
-                  mediaType={draft.media_type}
-                />
-                <label>ID публикаций <span className="hint">(можно ввести вручную)</span><input value={draft.media_ids} onChange={(e) => update("media_ids", e.target.value)} placeholder="Через запятую" /></label>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label>Ключевые слова<input required value={draft.keywords} onChange={(e) => update("keywords", e.target.value)} placeholder="план, подготовка" /></label>
-                  <label>Условие совпадения<select value={draft.match_mode} onChange={(e) => update("match_mode", e.target.value as MatchMode)}>
-                    <option value="word">Целое слово или фраза</option><option value="exact">Весь комментарий</option><option value="contains">Вхождение в текст</option>
-                  </select></label>
-                </div>
-                <label>Публичный ответ<textarea rows={2} maxLength={1000} value={draft.public_reply ?? ""} onChange={(e) => update("public_reply", e.target.value)} placeholder="Отправили план в Direct!" /></label>
-                <label>Сообщение в Direct<textarea rows={3} maxLength={1000} value={draft.direct_reply ?? ""} onChange={(e) => update("direct_reply", e.target.value)} placeholder="Привет! Вот твой план подготовки." /></label>
-                <label>Ссылка на материал <span className="hint">(по желанию)</span><input type="url" maxLength={2048} value={draft.direct_url ?? ""} onChange={(e) => update("direct_url", e.target.value)} placeholder="https://…" /></label>
-                <label className="flex items-center gap-2"><input type="checkbox" checked={draft.require_follow} onChange={(e) => update("require_follow", e.target.checked)} />Выдавать материал после проверки подписки</label>
-                {draft.require_follow && (
-                  <div className="space-y-3"><label>Первое сообщение с просьбой подписаться
-                    <textarea rows={2} maxLength={850} value={draft.follow_prompt ?? ""} onChange={(e) => update("follow_prompt", e.target.value)} placeholder="Подпишись на наш профиль и отправь код ответным сообщением, чтобы получить материал." />
-                    <span className="hint">Код добавится автоматически. Материал отправится после ответа и подтверждения подписки.</span>
-                  </label>
-                  <label>Сообщение, если подписка не подтверждена
-                    <textarea rows={2} maxLength={1000} value={draft.follow_retry ?? ""} onChange={(e) => update("follow_retry", e.target.value)} placeholder="Пока не вижу подписку. Подпишись и отправь этот же код ещё раз." />
-                  </label></div>
-                )}
-                <label className="flex items-center gap-2"><input type="checkbox" checked={draft.live_enabled} onChange={(e) => update("live_enabled", e.target.checked)} />Отправлять реальные ответы для этого сценария</label>
-                <label className="flex items-center gap-2"><input type="checkbox" checked={draft.enabled} onChange={(e) => update("enabled", e.target.checked)} />Сценарий активен</label>
+                <section className="space-y-3">
+                  <h3 className="text-base font-semibold">Как запускается</h3>
+                  <label>Название сценария<input required maxLength={100} value={draft.name} onChange={(e) => update("name", e.target.value)} placeholder="100 слов для ОГЭ" /></label>
+                  <PublicationPicker
+                    selected={splitList(draft.media_ids)}
+                    onChange={(ids) => update("media_ids", ids.join(", "))}
+                    mediaType={draft.media_type}
+                  />
+                  <label>Ключевые слова<input required value={draft.keywords} onChange={(e) => update("keywords", e.target.value)} placeholder="слова, словарь" /></label>
+                  <p className="hint">Перечислите слова или фразы через запятую.</p>
+                  <details className="space-y-3 rounded-lg border border-slate-700/70 p-3">
+                    <summary className="cursor-pointer text-sm font-medium">Дополнительные условия</summary>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label>Тип публикации<select value={draft.media_type} onChange={(e) => update("media_type", e.target.value as MediaType)}>
+                        <option value="any">Все посты и Reels</option><option value="post">Только посты</option><option value="reel">Только Reels</option>
+                      </select></label>
+                      <label>Приоритет<input type="number" required min={0} max={9999} value={Number.isNaN(draft.priority) ? "" : draft.priority} onChange={(e) => update("priority", e.target.valueAsNumber)} /></label>
+                    </div>
+                    <p className="hint">При нескольких совпадениях срабатывает правило с меньшим числом.</p>
+                    <label>ID публикаций<input value={draft.media_ids} onChange={(e) => update("media_ids", e.target.value)} placeholder="Через запятую" /></label>
+                    <label>Условие совпадения<select value={draft.match_mode} onChange={(e) => update("match_mode", e.target.value as MatchMode)}>
+                      <option value="word">Целое слово или фраза</option><option value="exact">Весь комментарий</option><option value="contains">Вхождение в текст</option>
+                    </select></label>
+                  </details>
+                </section>
+                <section className="space-y-3 border-t border-slate-700/60 pt-4">
+                  <h3 className="text-base font-semibold">Что получит человек</h3>
+                  <label>Ответ под комментарием <span className="hint">(по желанию)</span><textarea rows={2} maxLength={1000} value={draft.public_reply ?? ""} onChange={(e) => update("public_reply", e.target.value)} placeholder="Проверь Direct, мы отправили сообщение!" /></label>
+                  <label>Сообщение с материалом<textarea rows={3} maxLength={1000} value={draft.direct_reply ?? ""} onChange={(e) => update("direct_reply", e.target.value)} placeholder="Забирай 100 слов для ОГЭ 👇" /></label>
+                  <label>Ссылка на PDF или страницу <span className="hint">(по желанию)</span><input type="url" maxLength={2048} value={draft.direct_url ?? ""} onChange={(e) => update("direct_url", e.target.value)} placeholder="https://…" /></label>
+                  <label className="flex items-center gap-2"><input type="checkbox" checked={draft.require_follow} onChange={(e) => update("require_follow", e.target.checked)} />Выдавать материал после проверки подписки</label>
+                  {draft.require_follow && (
+                    <div className="space-y-3 rounded-lg border border-slate-700/70 p-3">
+                      <label>Заголовок карточки с кнопкой «Да»<input maxLength={80} value={draft.opening_title ?? ""} onChange={(e) => update("opening_title", e.target.value)} placeholder="Хочешь получить 100 слов для ОГЭ?" /></label>
+                      <label>Подзаголовок <span className="hint">(по желанию)</span><input maxLength={80} value={draft.opening_subtitle ?? ""} onChange={(e) => update("opening_subtitle", e.target.value)} placeholder="Бесплатный PDF от OGEnius" /></label>
+                      <label>Ссылка на обложку <span className="hint">(по желанию)</span><input type="url" maxLength={2048} value={draft.opening_image_url ?? ""} onChange={(e) => update("opening_image_url", e.target.value)} placeholder="https://…/cover.jpg" /></label>
+                      <label>Просьба подписаться с кнопкой «Готово»
+                        <textarea rows={2} maxLength={850} value={draft.follow_prompt ?? ""} onChange={(e) => update("follow_prompt", e.target.value)} placeholder="Подпишись на наш профиль и нажми «Готово», чтобы забрать материал." />
+                      </label>
+                      <label>Если подписка ещё не подтверждена
+                        <textarea rows={2} maxLength={1000} value={draft.follow_retry ?? ""} onChange={(e) => update("follow_retry", e.target.value)} placeholder="Пока не вижу подписку. Подпишись и нажми «Готово» ещё раз." />
+                      </label>
+                    </div>
+                  )}
+                </section>
+                <section className="space-y-3 border-t border-slate-700/60 pt-4">
+                  <h3 className="text-base font-semibold">Запуск</h3>
+                  <label className="flex items-center gap-2"><input type="checkbox" checked={draft.enabled} onChange={(e) => update("enabled", e.target.checked)} />Сценарий активен</label>
+                  <label className="flex items-center gap-2"><input type="checkbox" checked={draft.live_enabled} onChange={(e) => update("live_enabled", e.target.checked)} />Отправлять реальные ответы для этого сценария</label>
+                </section>
                 <div className="flex flex-wrap gap-3">
                   <button className="primary" type="submit">{saving ? "Сохранение…" : "Сохранить сценарий"}</button>
                   {editing !== null && <button className="secondary text-rose-300" type="button" onClick={remove}>Удалить</button>}
@@ -336,6 +366,7 @@ export function AutomationPanel() {
             </form>
           </section>
           <div className="space-y-6">
+            <CampaignPreview key={editing ?? "new"} settings={draft} />
             <section className="panel space-y-4">
               <div>
                 <h2 className="text-lg font-semibold">Тест комментария</h2>

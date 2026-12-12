@@ -70,3 +70,18 @@ def test_signed_reel_comment_is_forwarded_to_dry_run(endpoint):
     assert recorded == [("instagram_webhook", {
         "event_key": "42", "comment": "Можно план?", "media_type": "reel", "media_id": "300"
     })]
+
+
+def test_unavailable_broker_returns_retryable_status(endpoint, monkeypatch):
+    from app.api import instagram_webhook
+    from fastapi import HTTPException
+    from kombu.exceptions import OperationalError
+    import asyncio
+
+    def unavailable(*args, **kwargs):
+        raise OperationalError("redis down")
+
+    monkeypatch.setattr(instagram_webhook.process_comment_replies, "apply_async", unavailable)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(instagram_webhook.enqueue_delivery(instagram_webhook.process_comment_replies, 1))
+    assert error.value.status_code == 503

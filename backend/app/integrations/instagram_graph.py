@@ -79,7 +79,7 @@ def subscribe_comments_and_messages(client: httpx.Client, settings: Settings) ->
         response = client.post(
             url,
             data={
-                "subscribed_fields": "comments,messages",
+                "subscribed_fields": "comments,messages,messaging_postbacks",
                 "access_token": settings.instagram_access_token.get_secret_value(),
             },
             follow_redirects=False,
@@ -103,7 +103,7 @@ def main() -> int:
     parser.add_argument("--username", required=True, help="Ожидаемое имя Instagram-аккаунта")
     parser.add_argument(
         "--subscribe-messages", action="store_true",
-        help="После проверки аккаунта подписать его на comments и messages",
+        help="После проверки аккаунта подписать его на comments, messages и messaging_postbacks",
     )
     args = parser.parse_args()
     settings = get_settings()
@@ -117,7 +117,7 @@ def main() -> int:
         return 1
     print(f"Доступ на чтение подтверждён для @{account.username} (ID {account.id}).")
     if args.subscribe_messages:
-        print("Подписка аккаунта на comments и messages подтверждена.")
+        print("Подписка аккаунта на comments, messages и messaging_postbacks подтверждена.")
     return 0
 
 

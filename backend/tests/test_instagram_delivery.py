@@ -41,7 +41,7 @@ def test_follow_messages_exclude_echoes_and_other_accounts():
         {"id": "101", "messaging": [event]},
         {"id": "100", "messaging": [event, {**event, "message": {**event["message"], "is_echo": True}}]},
     ]})
-    assert list(follow_messages(payload, "100")) == [("mid.1", "200", "ABCDEF1234567890", 1)]
+    assert list(follow_messages(payload, "100")) == [("mid.1", "200", "ABCDEF1234567890", 1, "check")]
 
 
 def test_live_scenario_requires_selected_media():
@@ -77,3 +77,45 @@ def test_meta_error_preserves_reason_without_token_or_url():
             assert token not in message and "https://" not in message and "secret=hidden" not in message
 
     asyncio.run(run())
+
+
+def test_meta_card_and_postback_payloads():
+    requests = []
+
+    async def run():
+        settings = Settings(postgres_password="test", instagram_account_id="100", instagram_access_token="test")
+
+        def respond(request):
+            requests.append(json.loads(request.content))
+            return httpx.Response(200, json={"recipient_id": "200", "message_id": "mid.1"})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+            graph = InstagramDelivery(http, settings)
+            await graph.send_card(
+                {"comment_id": "42"}, "100 слов к ОГЭ", "PDF от OGEnius",
+                "https://example.com/cover.jpg", "Да", "ogenius:follow:start:ABCDEF1234567890",
+            )
+            await graph.send_button({"id": "200"}, "Подпишись", {
+                "type": "postback", "title": "Готово ✅", "payload": "ogenius:follow:check:ABCDEF1234567890",
+            })
+
+    asyncio.run(run())
+    assert requests[0]["recipient"] == {"comment_id": "42"}
+    card = requests[0]["message"]["attachment"]["payload"]["elements"][0]
+    assert card["image_url"] == "https://example.com/cover.jpg"
+    assert card["buttons"][0]["title"] == "Да"
+    assert "ABCDEF1234567890" not in card["title"]
+    assert requests[1]["recipient"] == {"id": "200"}
+    assert requests[1]["message"]["attachment"]["payload"]["buttons"][0]["title"] == "Готово ✅"
+
+
+def test_repeated_postback_delivery_has_stable_id_and_a_new_click_has_new_id():
+    event = {"sender": {"id": "200"}, "recipient": {"id": "100"}, "timestamp": 1,
+             "postback": {"mid": "same-origin", "payload": "ogenius:follow:check:ABCDEF1234567890"}}
+    payload = Webhook.model_validate({"object": "instagram", "entry": [
+        {"id": "100", "messaging": [event, event, {**event, "timestamp": 2}]},
+    ]})
+    first, duplicate, next_click = list(follow_messages(payload, "100"))
+    assert first == duplicate
+    assert first[0] != next_click[0]
+    assert next_click[1:] == ("200", "ABCDEF1234567890", 2, "check")

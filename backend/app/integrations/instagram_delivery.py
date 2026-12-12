@@ -85,9 +85,45 @@ class InstagramDelivery:
             raise DeliveryError("Meta не вернула ID публичного ответа.", unknown=True)
 
     async def send_message(self, recipient: dict[str, str], message: str) -> str:
+        return await self.send_direct(recipient, {"text": message})
+
+    async def send_card(
+        self, recipient: dict[str, str], title: str, subtitle: str, image_url: str,
+        button_title: str, button_payload: str,
+    ) -> str:
+        element = {
+            "title": title,
+            "buttons": [{"type": "postback", "title": button_title, "payload": button_payload}],
+        }
+        if subtitle:
+            element["subtitle"] = subtitle
+        if image_url:
+            element["image_url"] = image_url
+        return await self.send_direct(recipient, {
+            "attachment": {"type": "template", "payload": {
+                "template_type": "generic", "elements": [element],
+            }},
+        })
+
+    async def send_button(
+        self, recipient: dict[str, str], text: str, button: dict[str, str],
+    ) -> str:
+        # Keep long custom text intact. Quick replies use the standard text message shape.
+        if len(text) > 640 and button["type"] == "postback":
+            return await self.send_direct(recipient, {
+                "text": text,
+                "quick_replies": [{"content_type": "text", "title": button["title"], "payload": button["payload"]}],
+            })
+        return await self.send_direct(recipient, {
+            "attachment": {"type": "template", "payload": {
+                "template_type": "button", "text": text, "buttons": [button],
+            }},
+        })
+
+    async def send_direct(self, recipient: dict[str, str], message: dict) -> str:
         payload = await self.request(
             "POST", f"{self.account_id}/messages",
-            json={"recipient": recipient, "message": {"text": message}},
+            json={"recipient": recipient, "message": message},
         )
         recipient_id = payload.get("recipient_id")
         if not payload.get("message_id") or not isinstance(recipient_id, str) or not recipient_id:

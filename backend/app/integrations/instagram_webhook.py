@@ -1,3 +1,4 @@
+import hashlib
 import hmac
 import re
 from collections.abc import Iterator
@@ -76,21 +77,54 @@ class MessagingParty(BaseModel):
     id: str
 
 
+class ButtonPayload(BaseModel):
+    payload: str
+
+
 class DirectMessage(BaseModel):
     mid: str
-    text: str
+    text: str = ""
     is_echo: bool = False
     is_self: bool = False
+    quick_reply: ButtonPayload | None = None
+
+
+class Postback(ButtonPayload):
+    mid: str = ""
 
 
 class MessagingEvent(BaseModel):
     sender: MessagingParty
     recipient: MessagingParty
     timestamp: int
-    message: DirectMessage
+    message: DirectMessage | None = None
+    postback: Postback | None = None
 
 
-def follow_messages(payload: Webhook, account_id: str) -> Iterator[tuple[str, str, str, int]]:
+def follow_press(event: MessagingEvent) -> tuple[str, str, str] | None:
+    if event.postback:
+        payload = event.postback.payload
+        match = re.fullmatch(r"ogenius:follow:(start|check):([0-9A-F]{16})", payload)
+        if match:
+            # Meta may reuse the original message ID for several clicks.
+            fingerprint = f"{event.sender.id}:{event.timestamp}:{event.postback.mid}:{payload}"
+            return hashlib.sha256(fingerprint.encode()).hexdigest(), match[2], match[1]
+        return None
+
+    message = event.message
+    if not message or message.is_echo or message.is_self or not 0 < len(message.mid) <= 255:
+        return None
+    if message.quick_reply:
+        match = re.fullmatch(r"ogenius:follow:(start|check):([0-9A-F]{16})", message.quick_reply.payload)
+        return (message.mid, match[2], match[1]) if match else None
+
+    code = message.text.strip().upper()
+    if re.fullmatch(r"[0-9A-F]{16}", code):
+        return message.mid, code, "check"
+    return None
+
+
+def follow_messages(payload: Webhook, account_id: str) -> Iterator[tuple[str, str, str, int, str]]:
     if payload.object != "instagram":
         return
     for entry in payload.entry:
@@ -101,13 +135,10 @@ def follow_messages(payload: Webhook, account_id: str) -> Iterator[tuple[str, st
                 event = MessagingEvent.model_validate(item)
             except ValidationError:
                 continue
-            message = event.message
-            code = message.text.strip().upper()
-            if (
-                event.recipient.id == account_id and event.sender.id != account_id
-                and not (message.is_echo or message.is_self)
-                and re.fullmatch(r"[0-9A-F]{16}", code)
-                and re.fullmatch(r"[0-9]{1,32}", event.sender.id)
-                and 0 < len(message.mid) <= 255
-            ):
-                yield message.mid, event.sender.id, code, event.timestamp
+            if (event.recipient.id != account_id or event.sender.id == account_id
+                or not re.fullmatch(r"[0-9]{1,32}", event.sender.id)):
+                continue
+            press = follow_press(event)
+            if press:
+                message_id, code, step = press
+                yield message_id, event.sender.id, code, event.timestamp, step

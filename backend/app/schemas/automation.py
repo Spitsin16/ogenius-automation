@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints, m
 
 Keyword = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 Identifier = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+CardText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Message = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
@@ -24,6 +25,9 @@ class ScenarioInput(BaseModel):
     require_follow: bool = False
     follow_prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=850)] | None = None
     follow_retry: Message | None = None
+    opening_title: CardText | None = None
+    opening_subtitle: CardText | None = None
+    opening_image_url: HttpUrl | None = None
 
     @model_validator(mode="after")
     def validate_actions(self):
@@ -33,6 +37,11 @@ class ScenarioInput(BaseModel):
             raise ValueError("Для отправки выберите хотя бы одну публикацию.")
         if self.require_follow and not self.direct_reply:
             raise ValueError("Для проверки подписки нужен текст сообщения в Direct.")
+        if self.opening_image_url and (
+            self.opening_image_url.scheme != "https" or self.opening_image_url.username
+            or self.opening_image_url.password
+        ):
+            raise ValueError("Для обложки укажите HTTPS-ссылку на изображение без логина и пароля.")
         if self.direct_url:
             if not self.direct_reply:
                 raise ValueError("Для ссылки нужен текст сообщения в Direct.")
@@ -60,10 +69,13 @@ class SimulationInput(BaseModel):
 
 
 class SimulatedAction(BaseModel):
-    type: Literal["public_reply", "private_reply", "follow_material"]
+    type: Literal["public_reply", "private_reply", "follow_prompt", "follow_material"]
     message: str
     status: Literal["preview", "queued", "sending", "sent", "failed", "unknown", "waiting", "skipped"] = "preview"
     error: str | None = None
+    button_title: str | None = None
+    subtitle: str | None = None
+    image_url: str | None = None
 
 
 class SimulationOutput(BaseModel):

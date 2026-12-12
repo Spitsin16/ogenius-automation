@@ -51,7 +51,7 @@ def test_subscribe_adds_messages_and_keeps_comments(settings):
         assert request.method == "POST"
         assert request.url.path == "/v27.0/100/subscribed_apps"
         assert parse_qs(request.content.decode()) == {
-            "subscribed_fields": ["comments,messages"], "access_token": ["test-token"],
+            "subscribed_fields": ["comments,messages,messaging_postbacks"], "access_token": ["test-token"],
         }
         return httpx.Response(200, json={"success": True})
 
