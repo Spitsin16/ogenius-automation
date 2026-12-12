@@ -121,6 +121,10 @@ def follow_press(event: MessagingEvent) -> tuple[str, str, str] | None:
     code = message.text.strip().upper()
     if re.fullmatch(r"[0-9A-F]{16}", code):
         return message.mid, code, "check"
+    if code == "ДА":
+        return message.mid, "", "start"
+    if code in {"ГОТОВО", "ГОТОВО ✅", "ГОТОВО✅"}:
+        return message.mid, "", "check"
     return None
 
 

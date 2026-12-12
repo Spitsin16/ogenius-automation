@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from secrets import token_hex
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import Session
@@ -58,8 +58,8 @@ def plan_actions(session: AsyncSession, run: SimulationRun, scenario: Scenario, 
     ])
 
 
-def postback_button(title: str, step: str, code: str) -> dict[str, str]:
-    return {"type": "postback", "title": title, "payload": f"ogenius:follow:{step}:{code}"}
+def follow_payload(step: str, code: str) -> str:
+    return f"ogenius:follow:{step}:{code}"
 
 
 async def follow_request(session: AsyncSession, run_id: int) -> FollowRequest | None:
@@ -118,9 +118,9 @@ async def send_comment_replies(run_id: int, graph: InstagramDelivery) -> None:
             elif action.get("button_title"):
                 if not code:
                     raise DeliveryError("Не найден запрос на проверку подписки.")
-                recipient_id = await graph.send_card(
-                    {"comment_id": comment_id}, message, action["subtitle"], action["image_url"],
-                    START_TITLE, postback_button(START_TITLE, "start", code)["payload"],
+                opening = "\n\n".join(filter(None, (message, action.get("subtitle"))))
+                recipient_id = await graph.send_quick_reply(
+                    {"comment_id": comment_id}, opening, START_TITLE, follow_payload("start", code),
                 )
             else:
                 recipient_id = await graph.send_message({"comment_id": comment_id}, message)
@@ -139,6 +139,30 @@ async def send_comment_replies(run_id: int, graph: InstagramDelivery) -> None:
                     skip_follow_actions(run)
 
 
+async def find_open_request(session: AsyncSession, sender_id: str, step: str) -> FollowRequest | None:
+    waiting_material = SimulationRun.actions.contains([{"type": "follow_material", "status": "waiting"}])
+    if step == "start":
+        eligible_prompt = or_(*[
+            SimulationRun.actions.contains([{"type": "follow_prompt", "status": status}])
+            for status in ("waiting", "failed")
+        ])
+    else:
+        eligible_prompt = SimulationRun.actions.contains([{"type": "follow_prompt", "status": "sent"}])
+    query = (
+        select(FollowRequest)
+        .join(SimulationRun, SimulationRun.id == FollowRequest.run_id)
+        .join(Scenario, Scenario.id == SimulationRun.scenario_id)
+        .where(
+            FollowRequest.recipient_id == sender_id, waiting_material, eligible_prompt,
+            Scenario.enabled.is_(True), Scenario.live_enabled.is_(True),
+            SimulationRun.created_at >= datetime.now(timezone.utc) - timedelta(days=7),
+        )
+        .limit(2)
+    )
+    candidates = list(await session.scalars(query))
+    return candidates[0] if len(candidates) == 1 else None
+
+
 async def verify_follow(
     message_id: str, sender_id: str, code: str, received_at_ms: int, graph: InstagramDelivery,
     step: str = "check",
@@ -148,7 +172,7 @@ async def verify_follow(
         return
 
     async with Session.begin() as session:
-        gate = await session.get(FollowRequest, code)
+        gate = await session.get(FollowRequest, code) if code else await find_open_request(session, sender_id, step)
         if gate is None:
             return
         run = await session.get(SimulationRun, gate.run_id, with_for_update=True)
@@ -160,6 +184,7 @@ async def verify_follow(
             return
         if gate.recipient_id != sender_id:
             return
+        code = gate.code
         prompt = action_of(run, "follow_prompt")
         action = action_of(run, "follow_material")
         if not action or action.get("status") != "waiting":
@@ -180,10 +205,18 @@ async def verify_follow(
         if step == "start":
             replace_status(run, "follow_prompt", "sending")
             prompt_text = prompt["message"]
+            cover_url = (action_of(run, "private_reply") or {}).get("image_url")
 
     if step == "start":
+        recipient = {"id": sender_id}
+        if cover_url:
+            try:
+                await graph.send_image(recipient, cover_url)
+            except DeliveryError:
+                # The optional image must not prevent the actionable prompt.
+                pass
         try:
-            await graph.send_button({"id": sender_id}, prompt_text, postback_button(CHECK_TITLE, "check", code))
+            await graph.send_quick_reply(recipient, prompt_text, CHECK_TITLE, follow_payload("check", code))
         except DeliveryError as exc:
             status, error = ("unknown" if exc.unknown else "failed"), str(exc)
         else:
@@ -211,8 +244,6 @@ async def verify_follow(
         if follows and action.get("button_title") and action.get("material_url"):
             button = {"type": "web_url", "title": MATERIAL_TITLE, "url": action["material_url"]}
             message = action["material_text"]
-        elif not follows:
-            button = postback_button(CHECK_TITLE, "check", code)
         else:
             button = None
         replace_status(run, "follow_material", "sending" if follows else "waiting")
@@ -220,6 +251,8 @@ async def verify_follow(
     try:
         if button:
             await graph.send_button({"id": sender_id}, message, button)
+        elif not follows:
+            await graph.send_quick_reply({"id": sender_id}, message, CHECK_TITLE, follow_payload("check", code))
         else:
             await graph.send_message({"id": sender_id}, message)
     except DeliveryError as exc:

@@ -71,11 +71,14 @@ async def receive_webhook(
         raise HTTPException(400, "Invalid webhook payload.") from None
 
     comments = list(comments_from_webhook(payload, settings.instagram_account_id))
+    follow_events = list(follow_messages(payload, settings.instagram_account_id))
     logger.info(
-        "Instagram webhook: delivery accepted (entries=%d, account_entries=%d, eligible_comments=%d)",
+        "Instagram webhook: delivery accepted (entries=%d, account_entries=%d, eligible_comments=%d, direct_events=%d, follow_events=%d)",
         len(payload.entry),
         sum(entry.id == settings.instagram_account_id for entry in payload.entry),
         len(comments),
+        sum(len(entry.messaging) for entry in payload.entry),
+        len(follow_events),
     )
     for comment in comments:
         if settings.instagram_live_send:
@@ -85,6 +88,6 @@ async def receive_webhook(
         else:
             await simulate(session, comment, source="instagram_webhook")
     if settings.instagram_live_send:
-        for delivery in follow_messages(payload, settings.instagram_account_id):
+        for delivery in follow_events:
             await enqueue_delivery(process_follow_reply, *delivery)
     return {"status": "ok"}

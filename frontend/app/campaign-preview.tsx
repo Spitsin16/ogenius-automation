@@ -38,11 +38,6 @@ export function CampaignPreview({ settings }: { settings: PreviewSettings }) {
             {settings.require_follow && (
               <>
                 <div className="max-w-[90%] overflow-hidden rounded-xl border border-slate-700/80 bg-slate-800">
-                  {cover?.startsWith("https://") && (
-                    // The account owner supplies a remote cover for the Instagram card.
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img alt="Обложка материала" src={cover} referrerPolicy="no-referrer" className="max-h-44 w-full object-cover" />
-                  )}
                   <div className="space-y-2 p-3">
                     <p className="break-words text-sm font-medium">{settings.opening_title?.trim() || "Хочешь получить материал от OGEnius?"}</p>
                     {settings.opening_subtitle && <p className="hint break-words">{settings.opening_subtitle}</p>}
@@ -50,6 +45,10 @@ export function CampaignPreview({ settings }: { settings: PreviewSettings }) {
                   </div>
                 </div>
                 {started && <span className="ml-auto block w-fit rounded-xl bg-sky-300 px-3 py-1.5 text-sm font-medium text-slate-950">Да</span>}
+                {started && cover?.startsWith("https://") && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img alt="Обложка материала" src={cover} referrerPolicy="no-referrer" className="max-h-44 max-w-[90%] rounded-xl object-cover" />
+                )}
                 {started && (
                   <div className="max-w-[90%] space-y-2 rounded-xl border border-slate-700/80 bg-slate-800 p-3">
                     <p className="whitespace-pre-wrap break-words text-sm">

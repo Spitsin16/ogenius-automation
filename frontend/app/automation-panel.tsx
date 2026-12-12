@@ -441,7 +441,7 @@ export function AutomationPanel() {
                     <div className="space-y-3 rounded-lg border border-slate-700/70 p-3">
                       <label>Заголовок карточки с кнопкой «Да»<input maxLength={80} value={draft.opening_title ?? ""} onChange={(e) => update("opening_title", e.target.value)} placeholder="Хочешь получить 100 слов для ОГЭ?" /></label>
                       <label>Подзаголовок <span className="hint">(по желанию)</span><input maxLength={80} value={draft.opening_subtitle ?? ""} onChange={(e) => update("opening_subtitle", e.target.value)} placeholder="Бесплатный PDF от OGEnius" /></label>
-                      <label>Ссылка на обложку <span className="hint">(по желанию)</span><input type="url" maxLength={2048} value={draft.opening_image_url ?? ""} onChange={(e) => update("opening_image_url", e.target.value)} placeholder="https://…/cover.jpg" /></label>
+                      <label>Ссылка на обложку <span className="hint">(после «Да», по желанию)</span><input type="url" maxLength={2048} value={draft.opening_image_url ?? ""} onChange={(e) => update("opening_image_url", e.target.value)} placeholder="https://…/cover.jpg" /></label>
                       <label>Просьба подписаться с кнопкой «Готово»
                         <textarea rows={2} maxLength={850} value={draft.follow_prompt ?? ""} onChange={(e) => update("follow_prompt", e.target.value)} placeholder="Подпишись на наш профиль и нажми «Готово», чтобы забрать материал." />
                       </label>

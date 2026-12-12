@@ -53,4 +53,4 @@ class FollowRequest(Base):
 
     code: Mapped[str] = mapped_column(String(24), primary_key=True)
     run_id: Mapped[int] = mapped_column(ForeignKey("simulation_runs.id"), unique=True)
-    recipient_id: Mapped[str | None] = mapped_column(String(255))
+    recipient_id: Mapped[str | None] = mapped_column(String(255), index=True)
