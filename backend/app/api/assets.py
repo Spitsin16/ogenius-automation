@@ -47,7 +47,7 @@ def store_image(data: bytes, directory: str) -> str:
 async def upload_asset(request: Request):
     base = get_settings().public_asset_base_url.rstrip("/")
     parsed = urlparse(base)
-    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.path or parsed.query:
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.path not in {"", "/automation"} or parsed.query or parsed.fragment:
         raise HTTPException(503, "Укажите PUBLIC_ASSET_BASE_URL с постоянным HTTPS-доменом.")
     if request.headers.get("content-type", "").split(";")[0] not in {"image/jpeg", "image/png", "image/webp"}:
         raise HTTPException(415, "Выберите JPEG, PNG или WebP.")

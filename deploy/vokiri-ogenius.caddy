@@ -1,0 +1,21 @@
+    handle /automation/assets/* {
+        uri strip_prefix /automation
+        reverse_proxy ogenius-api:8000
+    }
+
+    @ogenius_panel path /automation /automation/*
+    handle @ogenius_panel {
+        basic_auth {
+            ogenius __OGENIUS_BCRYPT_HASH__
+        }
+        reverse_proxy ogenius-panel:3000
+    }
+
+    @ogenius_webhook {
+        path /webhooks/instagram
+        method GET POST
+    }
+    handle @ogenius_webhook {
+        reverse_proxy ogenius-api:8000
+    }
+

@@ -1,0 +1,36 @@
+services:
+  api:
+    restart: unless-stopped
+    networks:
+      default:
+      vokiri_default:
+        aliases:
+          - ogenius-api
+  worker:
+    restart: unless-stopped
+  db:
+    restart: unless-stopped
+  redis:
+    restart: unless-stopped
+  web:
+    restart: unless-stopped
+    environment:
+      INTERNAL_API_URL: http://api:8000
+      OGENIUS_ADMIN_PASSWORD: ${OGENIUS_ADMIN_PASSWORD:?Set a strong OGENIUS_ADMIN_PASSWORD in .env before deployment}
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_BASE_PATH: /automation
+    networks:
+      default:
+      vokiri_default:
+        aliases:
+          - ogenius-panel
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/automation/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+networks:
+  vokiri_default:
+    external: true

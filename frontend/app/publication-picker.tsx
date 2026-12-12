@@ -27,7 +27,7 @@ export function PublicationPicker({ selected, onChange, mediaType }: {
     setError("");
     try {
       const query = cursor ? `?${new URLSearchParams({ after: cursor })}` : "";
-      const response = await fetch(`/api/automation/publications${query}`);
+      const response = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/api/automation/publications${query}`);
       const result = await response.json();
       if (!response.ok) throw new Error(result.detail || "Instagram недоступен.");
       setItems((current) => cursor
