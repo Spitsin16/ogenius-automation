@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import Image from "next/image";
 import { CampaignPreview } from "./campaign-preview";
 import { PublicationPicker } from "./publication-picker";
 
@@ -140,7 +141,7 @@ function splitList(value: string) {
 }
 
 export async function api<T>(path: string, method = "GET", data?: object): Promise<T> {
-  const response = await fetch(`/api/automation/${path}`, {
+  const response = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/api/automation/${path}`, {
     method,
     headers: data ? { "Content-Type": "application/json" } : undefined,
     body: data ? JSON.stringify(data) : undefined,
@@ -261,7 +262,7 @@ export function AutomationPanel() {
     const localUrl = URL.createObjectURL(file);
     setPreviewImage(localUrl);
     try {
-      const response = await fetch("/api/automation/assets", {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/api/automation/assets`, {
         method: "POST",
         headers: { "Content-Type": file.type },
         body: file,
@@ -386,13 +387,13 @@ export function AutomationPanel() {
 
   return (
     <div className="min-h-screen">
-      <header className="border-b border-slate-700/70 bg-slate-950/60">
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center justify-between gap-4 px-5 py-5 lg:px-8">
-          <div className="flex items-center gap-3">
-            <span aria-hidden="true" className="grid size-10 place-items-center rounded-xl bg-sky-300 font-bold text-slate-950">O</span>
+      <header className="border-b border-blue-900/70 bg-[#07142e]/90 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-[1560px] flex-wrap items-center justify-between gap-4 px-5 py-5 lg:px-8">
+          <div className="flex items-center gap-3.5">
+            <Image src={`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/ogenius-mark.webp`} alt="OGEnius" width={48} height={48} unoptimized className="size-12 rounded-2xl" priority />
             <div>
-              <p className="text-xs font-medium text-slate-400">OGEnius Automation</p>
-              <h1 className="text-lg font-semibold">Автоответы в Instagram</h1>
+              <p className="text-xs font-bold tracking-[0.12em] text-sky-300">OGEnius Automation</p>
+              <h1 className="text-lg font-semibold tracking-tight sm:text-xl">Автоответы в Instagram</h1>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -400,14 +401,14 @@ export function AutomationPanel() {
               <button type="button" className="workspace-tab" aria-current={page === "editor" ? "page" : undefined} onClick={() => setPage("editor")}>Сценарии</button>
               <button type="button" className="workspace-tab" aria-current={page === "runs" ? "page" : undefined} onClick={() => setPage("runs")}>Журнал запусков</button>
             </nav>
-            <span className="rounded-full border border-sky-400/30 bg-sky-400/10 px-3 py-1 text-xs font-semibold text-sky-200">{liveMode ? "Отправка включена" : "Тестовый режим"}</span>
+            <span className={liveMode ? "rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1.5 text-xs font-semibold text-emerald-200" : "rounded-full border border-sky-400/30 bg-sky-400/10 px-3 py-1.5 text-xs font-semibold text-sky-200"}>{liveMode ? "● Отправка включена" : "● Тестовый режим"}</span>
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-[1500px] px-5 py-7 lg:px-8">
+      <main className="mx-auto max-w-[1560px] px-5 py-7 lg:px-8 lg:py-9">
         {loadError && <p role="alert" className="mb-5 text-rose-300">{loadError} Обновите страницу для повторной загрузки.</p>}
         {page === "editor" ? (
-          <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1.35fr)_minmax(280px,1fr)] xl:grid-cols-[225px_minmax(0,1.3fr)_minmax(300px,0.9fr)]">
+          <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1.35fr)_minmax(280px,1fr)] xl:grid-cols-[240px_minmax(0,1.35fr)_minmax(300px,0.9fr)]">
             <aside className="panel space-y-4 md:col-span-2 xl:col-span-1">
               <div className="flex flex-wrap items-center justify-between gap-2 xl:block xl:space-y-3">
                 <h2 className="text-base font-semibold">Сценарии</h2>
@@ -415,7 +416,7 @@ export function AutomationPanel() {
               </div>
             {initializing && <p className="hint">Загрузка…</p>}
             {scenarios.length > 0 && (
-              <ul className="max-h-44 space-y-2 overflow-auto">
+              <ul className="max-h-[65vh] space-y-2 overflow-auto">
                 {scenarios.map((scenario) => (
                   <li key={scenario.id}>
                     <button type="button" disabled={saving} aria-pressed={editing === scenario.id}

@@ -1,34 +1,40 @@
 @import "tailwindcss";
 
+:root { color-scheme: dark; }
 body {
   min-height: 100vh;
-  background: #0b1633;
-  color: #f8fafc;
-  font-family: system-ui, sans-serif;
+  background: radial-gradient(ellipse 75% 38% at 50% -18%, #24549b 0%, transparent 76%), #07132f;
+  color: #f5f8ff;
+  font-family: Arial, Helvetica, sans-serif;
+  letter-spacing: -0.01em;
 }
+::selection { background: #347fd4; color: white; }
 
 @layer components {
-  .panel { @apply rounded-xl border border-slate-700/70 bg-slate-900/70 p-5 shadow-sm sm:p-6; }
-  .hint { @apply text-sm text-slate-400; }
+  .panel { @apply rounded-[22px] border border-blue-900/70 bg-[#0e2043] p-5 shadow-xl shadow-black/10 sm:p-6; }
+  .hint { @apply text-sm leading-relaxed text-slate-400; }
   .error { @apply whitespace-pre-line text-sm text-rose-300; }
-  label { @apply block text-sm font-medium text-slate-200; }
+  label { @apply block text-sm font-medium leading-relaxed text-slate-200; }
   input:not([type="checkbox"]), textarea, select {
-    @apply mt-1.5 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-sky-400;
+    @apply mt-2 block w-full rounded-xl border border-[#355077] bg-[#071631] px-3.5 py-3 text-sm text-slate-100 outline-none transition-colors placeholder:text-slate-500 focus:border-sky-400 focus:shadow-[0_0_0_3px_#70b7ff22];
   }
+  textarea { @apply resize-y leading-relaxed; }
+  input[type="file"] { @apply cursor-pointer; }
+  input[type="file"]::file-selector-button { @apply mr-3 cursor-pointer rounded-lg border-0 bg-[#244b80] px-3 py-1.5 font-semibold text-white; }
   input[type="checkbox"] { @apply size-4 accent-sky-400; }
-  .primary, .secondary {
-    @apply rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 disabled:cursor-not-allowed disabled:opacity-50;
-  }
-  .primary { @apply bg-sky-300 text-slate-950 hover:bg-sky-200; }
-  .secondary { @apply border border-slate-700 bg-slate-800/60 hover:bg-slate-800; }
-  .scenario-row { @apply flex w-full items-center justify-between gap-3 rounded-lg border border-slate-700/70 px-3 py-2 text-left text-sm hover:bg-slate-800/60 aria-pressed:border-sky-400/70 aria-pressed:bg-sky-400/10; }
+  .primary, .secondary { @apply rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 disabled:cursor-not-allowed disabled:opacity-50; }
+  .primary { @apply bg-[#83caff] text-[#071631] hover:-translate-y-0.5 hover:bg-sky-200 hover:shadow-lg hover:shadow-blue-500/20; }
+  .secondary { @apply border border-[#3a567c] bg-[#172d52] hover:border-sky-500/60 hover:bg-sky-400/10; }
+  .scenario-row { @apply flex w-full items-center justify-between gap-3 rounded-xl border border-[#304c73] bg-[#102143] px-3.5 py-3 text-left text-sm transition-colors hover:bg-sky-400/10 aria-pressed:border-sky-400/80 aria-pressed:bg-sky-400/10; }
 }
 
 @layer components {
   .workspace-tab {
-    @apply rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800 aria-[current=page]:bg-slate-800 aria-[current=page]:text-sky-200;
+    @apply rounded-lg px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-white/5 aria-[current=page]:bg-sky-400/15 aria-[current=page]:text-sky-200;
   }
   .editor-step {
-    @apply rounded-lg border border-transparent bg-slate-950/40 px-2 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-800 aria-[current=step]:border-sky-400/40 aria-[current=step]:bg-sky-400/10 aria-[current=step]:text-sky-100 disabled:opacity-50 sm:text-sm;
+    @apply rounded-xl border border-[#30486e] bg-[#0b1b3a] px-2 py-3 text-xs font-semibold text-slate-300 hover:bg-sky-400/10 aria-[current=step]:border-sky-400/70 aria-[current=step]:bg-sky-400/15 aria-[current=step]:text-sky-100 disabled:opacity-50 sm:text-sm;
   }
 }
+
+@media (max-width: 640px) { .panel { @apply rounded-2xl p-4; } }
