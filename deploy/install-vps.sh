@@ -38,20 +38,8 @@ COMPOSE_PARALLEL_LIMIT=1 "${compose[@]}" up -d --build --wait
 "${compose[@]}" exec -T api python -c 'import tarfile; t=tarfile.open(fileobj=__import__("sys").stdin.buffer, mode="r|gz"); t.extractall("/app", filter="data"); t.close()' < images.tar.gz
 
 cp /opt/vokiri/Caddyfile /opt/vokiri/Caddyfile.before-ogenius
-admin_password=$(python3 - <<'PY'
-from pathlib import Path
-for line in Path('.env').read_text().splitlines():
-    if line.startswith('OGENIUS_ADMIN_PASSWORD='):
-        print(line.partition('=')[2])
-        break
-PY
-)
-test -n "$admin_password"
-admin_hash=$(printf '%s' "$admin_password" | docker exec -i vokiri-web-1 caddy hash-password)
-export OGENIUS_CADDY_HASH="$admin_hash"
 python3 - <<'PY'
 from pathlib import Path
-import os
 
 file = Path('/opt/vokiri/Caddyfile')
 content = file.read_text()
@@ -60,7 +48,6 @@ if '@ogenius_panel' not in content:
     if marker not in content:
         raise SystemExit('Не найден блок Vokiri для вставки маршрутов Caddy')
     routes = Path('/opt/ogenius-automation/deploy/vokiri-ogenius.caddy').read_text()
-    routes = routes.replace('__OGENIUS_BCRYPT_HASH__', os.environ['OGENIUS_CADDY_HASH'])
     file.write_text(content.replace(marker, routes + '\n' + marker, 1))
 PY
 if ! docker exec vokiri-web-1 caddy validate --config /etc/caddy/Caddyfile; then
@@ -73,10 +60,11 @@ docker exec vokiri-web-1 caddy reload --config /etc/caddy/Caddyfile
 status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 15 https://vokiri.ru/automation || true)
 vokiri_status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 15 https://vokiri.ru/ || true)
 webhook_status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 15 https://vokiri.ru/webhooks/instagram || true)
-if [ "$status" != 401 ] || [ "$vokiri_status" != 200 ] || [ "$webhook_status" != 422 ]; then
+login_status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 15 https://vokiri.ru/automation/login || true)
+if [ "$status" != 307 ] || [ "$login_status" != 200 ] || [ "$vokiri_status" != 200 ] || [ "$webhook_status" != 422 ]; then
     cp /opt/vokiri/Caddyfile.before-ogenius /opt/vokiri/Caddyfile
     docker exec vokiri-web-1 caddy reload --config /etc/caddy/Caddyfile
-    echo "Проверка маршрутов не прошла: панель=$status (ожидалось 401), Vokiri=$vokiri_status (200), webhook=$webhook_status (422). Маршруты OGEnius отменены."
+    echo "Проверка маршрутов не прошла: панель=$status (307), вход=$login_status (200), Vokiri=$vokiri_status (200), webhook=$webhook_status (422). Маршруты OGEnius отменены."
     exit 1
 fi
 echo 'Панель доступна на https://vokiri.ru/automation'

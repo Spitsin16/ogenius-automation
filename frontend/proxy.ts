@@ -1,31 +1,24 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
-
-function hash(value: string) {
-  return createHash("sha256").update(value).digest();
-}
+import { SESSION_COOKIE, validSession } from "./lib/session";
 
 export function proxy(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+  if (["/login", "/api/login", "/api/health", "/ogenius-mark.webp"].includes(path)) return NextResponse.next();
+
   const password = process.env.OGENIUS_ADMIN_PASSWORD;
-  if (!password) return NextResponse.next();
-
-  const authorization = request.headers.get("authorization") ?? "";
-  if (authorization.startsWith("Basic ")) {
-    const supplied = Buffer.from(authorization.slice(6), "base64").toString("utf8");
-    if (timingSafeEqual(hash(supplied), hash(`ogenius:${password}`))) {
-      return NextResponse.next();
-    }
+  if (!password) {
+    return process.env.NODE_ENV === "production"
+      ? new NextResponse("Не задан пароль панели.", { status: 503 })
+      : NextResponse.next();
   }
-
-  return new NextResponse("Войдите в OGEnius Automation.", {
-    status: 401,
-    headers: {
-      "WWW-Authenticate": 'Basic realm="OGEnius Automation", charset="UTF-8"',
-      "Cache-Control": "no-store",
-    },
-  });
+  if (validSession(request.cookies.get(SESSION_COOKIE)?.value, password)) return NextResponse.next();
+  if (path.startsWith("/api/")) return NextResponse.json({ detail: "Войдите в панель." }, { status: 401, headers: { "Cache-Control": "no-store" } });
+  const login = request.nextUrl.clone();
+  login.pathname = "/login";
+  login.search = "";
+  return NextResponse.redirect(login);
 }
 
 export const config = {
-  matcher: ["/", "/((?!api/health$|_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/", "/((?!_next/static|_next/image|favicon.ico).*)"],
 };

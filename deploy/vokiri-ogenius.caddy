@@ -5,9 +5,6 @@
 
     @ogenius_panel path /automation /automation/*
     handle @ogenius_panel {
-        basic_auth {
-            ogenius __OGENIUS_BCRYPT_HASH__
-        }
         reverse_proxy ogenius-panel:3000
     }
 

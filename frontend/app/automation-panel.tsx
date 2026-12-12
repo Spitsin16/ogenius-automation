@@ -146,6 +146,10 @@ export async function api<T>(path: string, method = "GET", data?: object): Promi
     headers: data ? { "Content-Type": "application/json" } : undefined,
     body: data ? JSON.stringify(data) : undefined,
   });
+  if (response.status === 401) {
+    window.location.assign(`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/login`);
+    throw new Error("Сессия истекла. Войди снова.");
+  }
   if (response.status === 204) return undefined as T;
   const body = await response.json();
   if (!response.ok) {
@@ -385,6 +389,11 @@ export function AutomationPanel() {
   const draftKeywords = splitList(draft.keywords);
   const currentLabel = editing === null ? "Новый сценарий" : draft.name.trim() || "Сценарий";
 
+  async function logout() {
+    await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/api/logout`, { method: "POST" });
+    window.location.assign(`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/login`);
+  }
+
   return (
     <div className="min-h-screen">
       <header className="border-b border-blue-900/70 bg-[#07142e]/90 backdrop-blur-xl">
@@ -402,6 +411,7 @@ export function AutomationPanel() {
               <button type="button" className="workspace-tab" aria-current={page === "runs" ? "page" : undefined} onClick={() => setPage("runs")}>Журнал запусков</button>
             </nav>
             <span className={liveMode ? "rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1.5 text-xs font-semibold text-emerald-200" : "rounded-full border border-sky-400/30 bg-sky-400/10 px-3 py-1.5 text-xs font-semibold text-sky-200"}>{liveMode ? "● Отправка включена" : "● Тестовый режим"}</span>
+            <button type="button" className="secondary" onClick={logout}>Выйти</button>
           </div>
         </div>
       </header>
