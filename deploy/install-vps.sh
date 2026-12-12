@@ -71,10 +71,12 @@ fi
 docker exec vokiri-web-1 caddy reload --config /etc/caddy/Caddyfile
 "${compose[@]}" ps
 status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 15 https://vokiri.ru/automation || true)
-if [ "$status" != 401 ]; then
+vokiri_status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 15 https://vokiri.ru/ || true)
+webhook_status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 15 https://vokiri.ru/webhooks/instagram || true)
+if [ "$status" != 401 ] || [ "$vokiri_status" != 200 ] || [ "$webhook_status" != 422 ]; then
     cp /opt/vokiri/Caddyfile.before-ogenius /opt/vokiri/Caddyfile
     docker exec vokiri-web-1 caddy reload --config /etc/caddy/Caddyfile
-    echo "Панель вернула HTTP $status вместо ожидаемого входа. Маршруты OGEnius отменены."
+    echo "Проверка маршрутов не прошла: панель=$status (ожидалось 401), Vokiri=$vokiri_status (200), webhook=$webhook_status (422). Маршруты OGEnius отменены."
     exit 1
 fi
 echo 'Панель доступна на https://vokiri.ru/automation'
