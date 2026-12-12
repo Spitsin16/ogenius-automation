@@ -58,3 +58,22 @@ def test_unknown_follow_value_fails_closed():
                 await InstagramDelivery(http, settings).follows_account("200")
 
     asyncio.run(run())
+
+
+def test_meta_error_preserves_reason_without_token_or_url():
+    async def run():
+        token = "local-test-token"
+        settings = Settings(postgres_password="test", instagram_account_id="100", instagram_access_token=token)
+        response = httpx.Response(403, json={"error": {
+            "code": 200,
+            "message": f"Messaging access denied. Token {token}. See https://example.com/?secret=hidden",
+        }})
+        transport = httpx.MockTransport(lambda request: response)
+        async with httpx.AsyncClient(transport=transport) as http:
+            with pytest.raises(DeliveryError) as error:
+                await InstagramDelivery(http, settings).send_message({"comment_id": "42"}, "Привет")
+            message = str(error.value)
+            assert "code 200" in message and "Messaging access denied" in message
+            assert token not in message and "https://" not in message and "secret=hidden" not in message
+
+    asyncio.run(run())

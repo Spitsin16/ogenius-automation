@@ -13,6 +13,25 @@ class DeliveryError(Exception):
         self.unknown = unknown
 
 
+def graph_error_detail(response: httpx.Response, token: str) -> str:
+    try:
+        error = response.json().get("error")
+    except (ValueError, AttributeError):
+        return ""
+    if not isinstance(error, dict):
+        return ""
+    message = error.get("message")
+    if not isinstance(message, str):
+        return ""
+    for secret in {token, quote(token, safe="")}:
+        if secret:
+            message = message.replace(secret, "[скрыто]")
+    message = re.sub(r"https?://[^\s]+", "[ссылка скрыта]", message, flags=re.IGNORECASE)
+    message = re.sub(r"\bBearer\s+\S+|\bEAA[A-Za-z0-9_-]{20,}", "[скрыто]", message, flags=re.IGNORECASE)
+    message = " ".join(message.split())[:300]
+    return f" {message}" if message else ""
+
+
 class InstagramDelivery:
     def __init__(self, client: httpx.AsyncClient, settings: Settings):
         self.client = client
@@ -22,6 +41,7 @@ class InstagramDelivery:
         if not token or not re.fullmatch(r"[0-9]{1,32}", self.account_id) or not re.fullmatch(r"v[0-9]{1,3}\.[0-9]{1,3}", version):
             raise DeliveryError("Проверьте настройки Instagram.")
         self.base = f"{GRAPH_ORIGIN}/{version}"
+        self._token = token
         self.headers = {"Authorization": f"Bearer {token}"}
 
     async def request(self, method: str, path: str, **kwargs) -> dict:
@@ -34,7 +54,8 @@ class InstagramDelivery:
             raise DeliveryError("Meta не подтвердила запрос.", unknown=True) from None
         if not response.is_success:
             raise DeliveryError(
-                f"Meta HTTP {response.status_code}{graph_error_codes(response)}.",
+                f"Meta HTTP {response.status_code}{graph_error_codes(response)}."
+                f"{graph_error_detail(response, self._token)}",
                 unknown=response.status_code >= 500,
             )
         try:
