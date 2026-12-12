@@ -90,6 +90,43 @@ const actionStatuses = {
   skipped: "Пропущено",
 };
 
+const editorSteps = ["Публикация", "Сообщения", "Проверка и запуск"];
+
+function validateStep(draft: Draft, step: number) {
+  if (step === 0) {
+    if (!draft.name.trim()) return "Укажите название сценария.";
+    if (!splitList(draft.keywords).length) return "Введите хотя бы одно ключевое слово.";
+    if (!Number.isInteger(draft.priority) || draft.priority < 0 || draft.priority > 9999) {
+      return "В дополнительных условиях задайте приоритет от 0 до 9999.";
+    }
+  }
+  if (step === 1) {
+    if (!draft.public_reply?.trim() && !draft.direct_reply?.trim()) {
+      return "Добавьте хотя бы один ответ под постом или в Direct.";
+    }
+    if ((draft.require_follow || draft.direct_url?.trim()) && !draft.direct_reply?.trim()) {
+      return "Добавьте текст сообщения с материалом.";
+    }
+    for (const [label, value] of [["Ссылка на материал", draft.direct_url], ["Ссылка на обложку", draft.opening_image_url]] as const) {
+      if (!value?.trim()) continue;
+      try {
+        const url = new URL(value.trim());
+        if (url.protocol === "https:" && !url.username && !url.password) continue;
+      } catch {
+        // Use the same error for incomplete and unsupported URLs.
+      }
+      return `${label} должна начинаться с https://.`;
+    }
+    if (draft.direct_url?.trim() && (draft.direct_reply?.trim().length ?? 0) + 2 + draft.direct_url.trim().length > 1000) {
+      return "Сократите сообщение: текст со ссылкой должен быть не длиннее 1000 символов.";
+    }
+  }
+  if (step === 2 && draft.live_enabled && !splitList(draft.media_ids).length) {
+    return "Для реальной отправки выберите публикацию на первом шаге.";
+  }
+  return "";
+}
+
 function splitList(value: string) {
   return [...new Set(value.split(/[,\n]/).map((part) => part.trim()).filter(Boolean))];
 }
@@ -143,6 +180,8 @@ export function AutomationPanel() {
   const [liveMode, setLiveMode] = useState(false);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [editing, setEditing] = useState<number | null>(null);
+  const [step, setStep] = useState(0);
+  const [page, setPage] = useState<"editor" | "runs">("editor");
   const [initializing, setInitializing] = useState(true);
   const [saving, setSaving] = useState(false);
   const [simulating, setSimulating] = useState(false);
@@ -179,6 +218,8 @@ export function AutomationPanel() {
   }
 
   function edit(scenario?: Scenario) {
+    setPage("editor");
+    setStep(0);
     setEditing(scenario?.id ?? null);
     if (!scenario) {
       setDraft(emptyDraft);
@@ -194,8 +235,34 @@ export function AutomationPanel() {
     setNotice("");
   }
 
+  function goToStep(next: number) {
+    setNotice("");
+    setEditorError("");
+    for (let index = step; index < next; index++) {
+      const error = validateStep(draft, index);
+      if (error) {
+        setStep(index);
+        setEditorError(error);
+        return;
+      }
+    }
+    setStep(next);
+  }
+
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (step < editorSteps.length - 1) {
+      goToStep(step + 1);
+      return;
+    }
+    for (let index = 0; index < editorSteps.length; index++) {
+      const error = validateStep(draft, index);
+      if (error) {
+        setStep(index);
+        setEditorError(error);
+        return;
+      }
+    }
     setSaving(true);
     setEditorError("");
     setNotice("");
@@ -223,6 +290,7 @@ export function AutomationPanel() {
           .sort((a, b) => a.priority - b.priority || a.id - b.id),
       );
       edit(scenario);
+      setStep(editorSteps.length - 1);
       setNotice("Сценарий сохранён.");
     } catch (error) {
       setEditorError((error as Error).message);
@@ -269,22 +337,39 @@ export function AutomationPanel() {
     }
   }
 
+  const selectedIds = splitList(draft.media_ids);
+  const draftKeywords = splitList(draft.keywords);
+  const currentLabel = editing === null ? "Новый сценарий" : draft.name.trim() || "Сценарий";
+
   return (
     <div className="min-h-screen">
-      <header className="border-b border-slate-700/60 bg-slate-950/30">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-5 lg:px-8">
-          <h1 className="text-xl font-semibold tracking-tight">OGEnius Automation</h1>
-          <span className="rounded-full border border-sky-400/30 bg-sky-400/10 px-3 py-1 text-xs font-semibold text-sky-200">{liveMode ? "Отправка включена" : "Тестовый режим"}</span>
+      <header className="border-b border-slate-700/70 bg-slate-950/60">
+        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center justify-between gap-4 px-5 py-5 lg:px-8">
+          <div className="flex items-center gap-3">
+            <span aria-hidden="true" className="grid size-10 place-items-center rounded-xl bg-sky-300 font-bold text-slate-950">O</span>
+            <div>
+              <p className="text-xs font-medium text-slate-400">OGEnius Automation</p>
+              <h1 className="text-lg font-semibold">Автоответы в Instagram</h1>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <nav aria-label="Разделы панели" className="flex gap-1">
+              <button type="button" className="workspace-tab" aria-current={page === "editor" ? "page" : undefined} onClick={() => setPage("editor")}>Сценарии</button>
+              <button type="button" className="workspace-tab" aria-current={page === "runs" ? "page" : undefined} onClick={() => setPage("runs")}>Журнал запусков</button>
+            </nav>
+            <span className="rounded-full border border-sky-400/30 bg-sky-400/10 px-3 py-1 text-xs font-semibold text-sky-200">{liveMode ? "Отправка включена" : "Тестовый режим"}</span>
+          </div>
         </div>
       </header>
-      <main className="mx-auto max-w-7xl space-y-6 px-5 py-7 lg:px-8">
-        {loadError && <p role="alert" className="text-rose-300">{loadError} Обновите страницу для повторной загрузки.</p>}
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-          <section className="panel space-y-5">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-lg font-semibold">Сценарии</h2>
-              <button type="button" className="secondary" disabled={saving} onClick={() => edit()}>Новый сценарий</button>
-            </div>
+      <main className="mx-auto max-w-[1500px] px-5 py-7 lg:px-8">
+        {loadError && <p role="alert" className="mb-5 text-rose-300">{loadError} Обновите страницу для повторной загрузки.</p>}
+        {page === "editor" ? (
+          <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1.35fr)_minmax(280px,1fr)] xl:grid-cols-[225px_minmax(0,1.3fr)_minmax(300px,0.9fr)]">
+            <aside className="panel space-y-4 md:col-span-2 xl:col-span-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 xl:block xl:space-y-3">
+                <h2 className="text-base font-semibold">Сценарии</h2>
+                <button type="button" className="secondary xl:w-full" disabled={saving} onClick={() => edit()}>Новый сценарий</button>
+              </div>
             {initializing && <p className="hint">Загрузка…</p>}
             {scenarios.length > 0 && (
               <ul className="max-h-44 space-y-2 overflow-auto">
@@ -304,10 +389,25 @@ export function AutomationPanel() {
                 ))}
               </ul>
             )}
-            <form onSubmit={save} className="space-y-4">
-              <fieldset disabled={saving || initializing || !!loadError} className="space-y-4">
-                <section className="space-y-3">
-                  <h3 className="text-base font-semibold">Как запускается</h3>
+            </aside>
+            <section className="panel min-w-0 space-y-5">
+              <div>
+                <h2 className="break-words text-xl font-semibold">{currentLabel}</h2>
+                <nav aria-label="Шаги настройки" className="mt-4 grid grid-cols-3 gap-1">
+                  {editorSteps.map((label, index) => (
+                    <button
+                      key={label} type="button" className="editor-step"
+                      aria-current={index === step ? "step" : undefined}
+                      disabled={saving || initializing || !!loadError}
+                      onClick={() => goToStep(index)}
+                    >{label}</button>
+                  ))}
+                </nav>
+              </div>
+              <form noValidate onSubmit={save} className="space-y-4">
+                <fieldset disabled={saving || initializing || !!loadError} className="space-y-4">
+                <section hidden={step !== 0} className="space-y-4">
+                  <h3 className="text-base font-semibold">Выберите пост и ключевое слово</h3>
                   <label>Название сценария<input required maxLength={100} value={draft.name} onChange={(e) => update("name", e.target.value)} placeholder="100 слов для ОГЭ" /></label>
                   <PublicationPicker
                     selected={splitList(draft.media_ids)}
@@ -331,8 +431,8 @@ export function AutomationPanel() {
                     </select></label>
                   </details>
                 </section>
-                <section className="space-y-3 border-t border-slate-700/60 pt-4">
-                  <h3 className="text-base font-semibold">Что получит человек</h3>
+                <section hidden={step !== 1} className="space-y-4">
+                  <h3 className="text-base font-semibold">Настройте сообщения</h3>
                   <label>Ответ под комментарием <span className="hint">(по желанию)</span><textarea rows={2} maxLength={1000} value={draft.public_reply ?? ""} onChange={(e) => update("public_reply", e.target.value)} placeholder="Проверь Direct, мы отправили сообщение!" /></label>
                   <label>Сообщение с материалом<textarea rows={3} maxLength={1000} value={draft.direct_reply ?? ""} onChange={(e) => update("direct_reply", e.target.value)} placeholder="Забирай 100 слов для ОГЭ 👇" /></label>
                   <label>Ссылка на PDF или страницу <span className="hint">(по желанию)</span><input type="url" maxLength={2048} value={draft.direct_url ?? ""} onChange={(e) => update("direct_url", e.target.value)} placeholder="https://…" /></label>
@@ -351,22 +451,34 @@ export function AutomationPanel() {
                     </div>
                   )}
                 </section>
-                <section className="space-y-3 border-t border-slate-700/60 pt-4">
-                  <h3 className="text-base font-semibold">Запуск</h3>
+                <section hidden={step !== 2} className="space-y-4">
+                  <h3 className="text-base font-semibold">Проверьте перед сохранением</h3>
+                  <dl className="space-y-2 rounded-xl border border-slate-700/70 bg-slate-950/50 p-4 text-sm">
+                    <div className="flex flex-wrap justify-between gap-2"><dt className="text-slate-400">Публикации</dt><dd>{selectedIds.length ? `Выбрано ${selectedIds.length}` : "Без ограничения в тесте"}</dd></div>
+                    <div className="flex flex-wrap justify-between gap-2"><dt className="text-slate-400">Ключевые слова</dt><dd className="break-all">{draftKeywords.join(", ")}</dd></div>
+                    <div className="flex flex-wrap justify-between gap-2"><dt className="text-slate-400">Direct</dt><dd>{draft.direct_reply?.trim() ? draft.require_follow ? "Материал после подписки" : "Материал сразу" : "Выключен"}</dd></div>
+                  </dl>
                   <label className="flex items-center gap-2"><input type="checkbox" checked={draft.enabled} onChange={(e) => update("enabled", e.target.checked)} />Сценарий активен</label>
                   <label className="flex items-center gap-2"><input type="checkbox" checked={draft.live_enabled} onChange={(e) => update("live_enabled", e.target.checked)} />Отправлять реальные ответы для этого сценария</label>
                 </section>
-                <div className="flex flex-wrap gap-3">
-                  <button className="primary" type="submit">{saving ? "Сохранение…" : "Сохранить сценарий"}</button>
-                  {editing !== null && <button className="secondary text-rose-300" type="button" onClick={remove}>Удалить</button>}
+                <div className="flex flex-wrap justify-between gap-3 border-t border-slate-700/60 pt-4">
+                  {step > 0 && <button className="secondary" type="button" onClick={() => goToStep(step - 1)}>Назад</button>}
+                  <button className="primary ml-auto" type="submit">{step < editorSteps.length - 1 ? "Дальше" : saving ? "Сохранение…" : "Сохранить сценарий"}</button>
                 </div>
               </fieldset>
               {editorError && <p className="error" role="alert">{editorError}</p>}
               {notice && <p role="status" className="text-sm text-emerald-300">{notice}</p>}
             </form>
-          </section>
-          <div className="space-y-6">
-            <CampaignPreview key={editing ?? "new"} settings={draft} />
+            {editing !== null && step === 2 && (
+              <button className="text-sm text-rose-300 hover:underline" type="button" disabled={saving} onClick={remove}>Удалить сценарий</button>
+            )}
+            </section>
+            <div className="min-w-0">
+              <CampaignPreview key={editing ?? "new"} settings={draft} />
+            </div>
+          </div>
+        ) : (
+          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
             <section className="panel space-y-4">
               <div>
                 <h2 className="text-lg font-semibold">Тест комментария</h2>
@@ -408,7 +520,7 @@ export function AutomationPanel() {
               </ul>
             </section>
           </div>
-        </div>
+        )}
       </main>
     </div>
   );
