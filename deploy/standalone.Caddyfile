@@ -1,0 +1,19 @@
+automation.vokiri.ru {
+    encode zstd gzip
+
+    handle /webhooks/instagram {
+        reverse_proxy api:8000
+    }
+
+    handle_path /automation/assets/* {
+        reverse_proxy api:8000
+    }
+
+    handle /automation* {
+        reverse_proxy web:3000
+    }
+
+    handle {
+        redir /automation 308
+    }
+}
