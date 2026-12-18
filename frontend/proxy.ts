@@ -3,7 +3,7 @@ import { SESSION_COOKIE, validSession } from "./lib/session";
 
 export function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
-  if (["/login", "/api/login", "/api/health", "/ogenius-mark.webp"].includes(path)) return NextResponse.next();
+  if (["/login", "/api/login", "/api/health", "/api/automation/monitor-status", "/ogenius-mark.webp"].includes(path)) return NextResponse.next();
 
   const password = process.env.OGENIUS_ADMIN_PASSWORD;
   if (!password) {

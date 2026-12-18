@@ -5,6 +5,8 @@ import type { FormEvent } from "react";
 import Image from "next/image";
 import { CampaignPreview } from "./campaign-preview";
 import { PublicationPicker } from "./publication-picker";
+import { api } from "./automation-api";
+import { ReelAnalytics } from "./reel-analytics";
 
 type MediaType = "any" | "post" | "reel";
 type MatchMode = "word" | "exact" | "contains";
@@ -140,31 +142,6 @@ function splitList(value: string) {
   return [...new Set(value.split(/[,\n]/).map((part) => part.trim()).filter(Boolean))];
 }
 
-export async function api<T>(path: string, method = "GET", data?: object): Promise<T> {
-  const response = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/api/automation/${path}`, {
-    method,
-    headers: data ? { "Content-Type": "application/json" } : undefined,
-    body: data ? JSON.stringify(data) : undefined,
-  });
-  if (response.status === 401) {
-    window.location.assign(`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/login`);
-    throw new Error("Сессия истекла. Войди снова.");
-  }
-  if (response.status === 204) return undefined as T;
-  const body = await response.json();
-  if (!response.ok) {
-    const detail = body.detail;
-    if (Array.isArray(detail)) {
-      throw new Error(detail.map((item) => {
-        const field = item.loc.slice(1).join(".");
-        return field ? `${field} · ${item.msg}` : item.msg.replace(/^Value error, /, "");
-      }).join("\n"));
-    }
-    throw new Error(typeof detail === "string" ? detail : `Ошибка API (${response.status})`);
-  }
-  return body;
-}
-
 function RunResult({ run }: { run: Run }) {
   return (
     <div className="space-y-3">
@@ -194,7 +171,7 @@ export function AutomationPanel() {
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [editing, setEditing] = useState<number | null>(null);
   const [step, setStep] = useState(0);
-  const [page, setPage] = useState<"editor" | "runs">("editor");
+  const [page, setPage] = useState<"editor" | "runs" | "analytics">("analytics");
   const [initializing, setInitializing] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -406,7 +383,8 @@ export function AutomationPanel() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <nav aria-label="Разделы панели" className="flex gap-1">
+            <nav aria-label="Разделы панели" className="flex flex-wrap gap-1">
+              <button type="button" className="workspace-tab" aria-current={page === "analytics" ? "page" : undefined} onClick={() => setPage("analytics")}>Аналитика</button>
               <button type="button" className="workspace-tab" aria-current={page === "editor" ? "page" : undefined} onClick={() => setPage("editor")}>Сценарии</button>
               <button type="button" className="workspace-tab" aria-current={page === "runs" ? "page" : undefined} onClick={() => setPage("runs")}>Журнал запусков</button>
             </nav>
@@ -417,7 +395,7 @@ export function AutomationPanel() {
       </header>
       <main className="mx-auto max-w-[1560px] px-5 py-7 lg:px-8 lg:py-9">
         {loadError && <p role="alert" className="mb-5 text-rose-300">{loadError} Обновите страницу для повторной загрузки.</p>}
-        {page === "editor" ? (
+        {page === "analytics" ? <ReelAnalytics /> : page === "editor" ? (
           <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1.35fr)_minmax(280px,1fr)] xl:grid-cols-[240px_minmax(0,1.35fr)_minmax(300px,0.9fr)]">
             <aside className="panel space-y-4 md:col-span-2 xl:col-span-1">
               <div className="flex flex-wrap items-center justify-between gap-2 xl:block xl:space-y-3">

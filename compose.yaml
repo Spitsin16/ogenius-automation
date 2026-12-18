@@ -51,6 +51,7 @@ services:
       - asset-data:/app/uploads
     environment:
       <<: *backend-env
+      MONITORING_TOKEN: ${MONITORING_TOKEN:-}
       INSTAGRAM_WEBHOOK_VERIFY_TOKEN: ${INSTAGRAM_WEBHOOK_VERIFY_TOKEN:-}
       INSTAGRAM_APP_SECRET: ${INSTAGRAM_APP_SECRET:-}
       INSTAGRAM_ACCOUNT_ID: ${INSTAGRAM_ACCOUNT_ID:-}

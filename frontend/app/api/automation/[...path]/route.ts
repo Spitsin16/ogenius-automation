@@ -3,12 +3,15 @@ type Context = { params: Promise<{ path: string[] }> };
 async function proxy(request: Request, { params }: Context) {
   const subpath = (await params).path.join("/");
   const method = request.method;
+  const monitor = subpath === "monitor-status" && method === "GET";
   const allowed =
+    monitor ||
     (subpath === "scenarios" && ["GET", "POST"].includes(method)) ||
     (/^scenarios\/\d+$/.test(subpath) && ["PUT", "DELETE"].includes(method)) ||
     (subpath === "simulate" && method === "POST") ||
     (subpath === "assets" && method === "POST") ||
-    (["runs", "publications", "delivery-mode"].includes(subpath) && method === "GET");
+    (["runs", "publications", "delivery-mode", "system-status"].includes(subpath) && method === "GET") ||
+    (/^analytics\/\d{1,32}\/(activity|insights)$/.test(subpath) && method === "GET");
   if (!allowed) {
     return Response.json({ detail: "Маршрут недоступен." }, { status: 404 });
   }
@@ -33,7 +36,7 @@ async function proxy(request: Request, { params }: Context) {
   try {
     const response = await fetch(target, {
       method,
-      headers: writesJson ? { "Content-Type": request.headers.get("content-type") ?? "application/json" } : undefined,
+      headers: writesJson ? { "Content-Type": request.headers.get("content-type") ?? "application/json" } : monitor ? { Authorization: request.headers.get("authorization") ?? "" } : undefined,
       body: isImage ? await request.arrayBuffer() : writesJson ? await request.text() : undefined,
       signal: AbortSignal.timeout(8000),
       cache: "no-store",
@@ -41,7 +44,7 @@ async function proxy(request: Request, { params }: Context) {
     if (response.status === 204) return new Response(null, { status: 204 });
     return new Response(response.body, {
       status: response.status,
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
     });
   } catch {
     return Response.json({ detail: "API недоступен. Проверьте запуск сервисов." }, { status: 503 });
