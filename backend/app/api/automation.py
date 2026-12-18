@@ -1,18 +1,25 @@
+import asyncio
+import hmac
+import json
 from collections.abc import AsyncIterator
+from datetime import datetime, timezone
 from typing import Annotated
 
 import httpx
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Path as PathParam, Query, Request
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.settings import get_settings
-from app.db.session import Session
+from app.db.session import Session, engine
 from app.integrations.instagram_delivery import DeliveryError, InstagramDelivery
 from app.models.automation import Scenario
 from app.repositories.automation import list_runs, list_scenarios
 from app.schemas.automation import ScenarioInput, ScenarioOutput, SimulationInput, SimulationOutput
+from app.services.analytics import REEL_METRICS, delivery_status, insight_values, reel_activity
 from app.services.automation import simulate
+from app.services.health import dependency_status
 
 
 router = APIRouter(prefix="/api/automation", tags=["automation"])
@@ -98,3 +105,74 @@ async def publications(after: Annotated[str | None, Query(max_length=1500)] = No
 @router.get("/delivery-mode")
 async def delivery_mode():
     return {"enabled": get_settings().instagram_live_send}
+
+
+MediaID = Annotated[str, PathParam(pattern=r"^[0-9]{1,32}$")]
+
+
+@router.get("/analytics/{media_id}/activity")
+async def analytics_activity(
+    media_id: MediaID, session: Database, days: Annotated[int, Query(ge=1, le=90)] = 7,
+):
+    return await reel_activity(session, media_id, days)
+
+
+@router.get("/analytics/{media_id}/insights")
+async def analytics_insights(media_id: MediaID, request: Request):
+    settings = get_settings()
+    redis = request.app.state.redis
+    cache_key = f"analytics:reel:v1:{settings.instagram_account_id}:{media_id}"
+    try:
+        cached = await asyncio.wait_for(redis.get(cache_key), timeout=0.5)
+        if cached:
+            return json.loads(cached)
+    except (RedisError, TimeoutError):
+        pass
+
+    try:
+        async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+            response = await InstagramDelivery(client, settings).request(
+                "GET", f"{media_id}/insights", params={"metric": ",".join(REEL_METRICS)},
+            )
+    except DeliveryError as exc:
+        # Also pause polling briefly when Meta rejects a request.
+        result = {"observed_at": None, "metrics": {}, "detail": str(exc)}
+    else:
+        result = {
+            "observed_at": datetime.now(timezone.utc).isoformat(),
+            "metrics": insight_values(response),
+            "detail": None,
+        }
+    try:
+        await asyncio.wait_for(redis.set(cache_key, json.dumps(result), ex=60), timeout=0.5)
+    except (RedisError, TimeoutError):
+        pass
+    return result
+
+
+@router.get("/system-status")
+async def system_status(session: Database):
+    return await delivery_status(session)
+
+
+@router.get("/monitor-status")
+async def monitor_status(request: Request, authorization: Annotated[str, Header()] = ""):
+    settings = get_settings()
+    secret = settings.monitoring_token.get_secret_value()
+    if not secret:
+        raise HTTPException(404)
+    if not hmac.compare_digest(authorization.encode(), f"Bearer {secret}".encode()):
+        raise HTTPException(401)
+
+    dependencies = await dependency_status(engine, request.app.state.redis)
+    result = {"dependencies": dependencies, "meta_account_read": "ok", "delivery": None}
+    try:
+        async with httpx.AsyncClient(timeout=3, trust_env=False) as client:
+            graph = InstagramDelivery(client, settings)
+            await asyncio.wait_for(graph.request("GET", graph.account_id, params={"fields": "id"}), 3)
+    except (DeliveryError, TimeoutError):
+        result["meta_account_read"] = "unavailable"
+    if dependencies["postgres"] == "ok":
+        async with Session() as session:
+            result["delivery"] = await asyncio.wait_for(delivery_status(session), 1.5)
+    return result
