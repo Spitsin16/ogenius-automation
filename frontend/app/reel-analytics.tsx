@@ -256,6 +256,31 @@ function ReelComparison({ reels }: { reels: Reel[] }) {
   );
 }
 
+function HealthReport({ title, check }: { title: string; check: HealthCheck }) {
+  return (
+    <div className="rounded-xl border border-blue-900 p-3" aria-live="polite">
+      <p className="hint mb-2">{title} · {date(check.checked_at)}</p>
+      <dl className="grid gap-2 text-sm sm:grid-cols-4">
+        {([
+          ["PostgreSQL", check.dependencies.postgres],
+          ["Redis", check.dependencies.redis],
+          ["Чтение аккаунта Meta", check.meta_account_read],
+          ["Очередь и отправки", check.delivery === null ? "unknown"
+            : check.delivery.runs_pending_over_five_minutes || check.delivery.runs_with_delivery_issues >= 3
+              ? "unavailable" : "ok"],
+        ] as const).map(([label, code]) => (
+          <div key={label}>
+            <dt className="hint">{label}</dt>
+            <dd className={code === "ok" ? "text-emerald-300" : "text-amber-300"}>
+              {code === "ok" ? "В норме" : code === "unknown" ? "Нет данных" : "Требует внимания"}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
 export function ReelAnalytics() {
   const [reels, setReels] = useState<Reel[]>([]);
   const [after, setAfter] = useState<string | null>(null);
@@ -264,6 +289,7 @@ export function ReelAnalytics() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const system = usePoll<SystemStatus>("system-status", 15000);
+  const automatic = usePoll<{ check: HealthCheck | null }>("last-automatic-check", 15000);
   const [check, setCheck] = useState<HealthCheck>();
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState("");
@@ -319,28 +345,11 @@ export function ReelAnalytics() {
         </div>
         {system?.error && <p className="error" role="status">{system.error}</p>}
         {checkError && <p className="error" role="status">{checkError}</p>}
-        {check && (
-          <div className="rounded-xl border border-blue-900 p-3" aria-live="polite">
-            <p className="hint mb-2">Последняя ручная проверка · {date(check.checked_at)}</p>
-            <dl className="grid gap-2 text-sm sm:grid-cols-4">
-              {([
-                ["PostgreSQL", check.dependencies.postgres],
-                ["Redis", check.dependencies.redis],
-                ["Чтение аккаунта Meta", check.meta_account_read],
-                ["Очередь и отправки", check.delivery === null ? "unknown"
-                  : check.delivery.runs_pending_over_five_minutes || check.delivery.runs_with_delivery_issues >= 3
-                    ? "unavailable" : "ok"],
-              ] as const).map(([label, code]) => (
-                <div key={label}>
-                  <dt className="hint">{label}</dt>
-                  <dd className={code === "ok" ? "text-emerald-300" : "text-amber-300"}>
-                    {code === "ok" ? "В норме" : code === "unknown" ? "Нет данных" : "Требует внимания"}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        )}
+        {automatic?.error && <p className="error" role="status">{automatic.error}</p>}
+        {automatic?.data?.check
+          ? <HealthReport title="Автоматическая проверка" check={automatic.data.check} />
+          : <p className="hint">Автопроверка запускается на сервере раз в 30 минут. Ждём первый результат.</p>}
+        {check && <HealthReport title="Ручная проверка" check={check} />}
         <dl className="grid gap-3 text-sm sm:grid-cols-3">
           <div><dt className="hint">Последний комментарий в журнале</dt><dd>{status?.last_comment_at ? date(status.last_comment_at) : "—"}</dd></div>
           <div><dt className="hint">Запуски с ошибкой за час</dt><dd>{status?.runs_with_delivery_issues ?? "—"}</dd></div>

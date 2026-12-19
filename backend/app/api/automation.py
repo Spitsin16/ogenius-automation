@@ -8,6 +8,7 @@ from typing import Annotated
 import httpx
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path as PathParam, Query, Request
+from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -167,16 +168,21 @@ async def monitor_status(request: Request, authorization: Annotated[str, Header(
     if not hmac.compare_digest(authorization.encode(), f"Bearer {secret}".encode()):
         raise HTTPException(401)
 
-    return await check_system(request, settings)
+    return await check_system(request.app.state.redis, settings)
 
 
 @router.get("/check-status")
 async def check_status(request: Request):
-    return await check_system(request, get_settings())
+    return await check_system(request.app.state.redis, get_settings())
 
 
-async def check_system(request: Request, settings: Settings):
-    dependencies = await dependency_status(engine, request.app.state.redis)
+@router.get("/last-automatic-check")
+async def last_automatic_check(request: Request):
+    return {"check": request.app.state.last_automatic_check}
+
+
+async def check_system(redis: Redis, settings: Settings):
+    dependencies = await dependency_status(engine, redis)
     result = {
         "checked_at": datetime.now(timezone.utc).isoformat(),
         "dependencies": dependencies,

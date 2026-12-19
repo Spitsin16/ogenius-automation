@@ -109,3 +109,31 @@ def test_manual_status_reports_meta_failure_with_healthy_dependencies(monkeypatc
     assert status["dependencies"] == {"postgres": "ok", "redis": "ok"}
     assert status["meta_account_read"] == "unavailable"
     assert status["delivery"]["runs_pending_over_five_minutes"] == 0
+
+
+def test_periodic_check_refreshes_result_and_waits_thirty_minutes(monkeypatch):
+    import asyncio
+
+    monkeypatch.setenv("POSTGRES_PASSWORD", "test")
+    from app import main
+
+    pauses = []
+
+    async def simulate_time(seconds):
+        pauses.append(seconds)
+        if len(pauses) == 3:
+            raise asyncio.CancelledError
+
+    probe = AsyncMock(side_effect=[{"revision": 1}, {"revision": 2}])
+    redis = object()
+    app = SimpleNamespace(state=SimpleNamespace(redis=redis, last_automatic_check=None))
+    monkeypatch.setattr(main, "asyncio", SimpleNamespace(sleep=simulate_time))
+    monkeypatch.setattr(main, "check_system", probe)
+    try:
+        asyncio.run(main.run_automatic_checks(app))
+    except asyncio.CancelledError:
+        pass
+
+    assert pauses == [5, 1800, 1800]
+    assert probe.await_count == 2
+    assert app.state.last_automatic_check == {"revision": 2}
