@@ -183,9 +183,29 @@ docker compose -f compose.yaml -f compose.webhook.yaml stop webhook-tunnel webho
 контейнеры API и веб-панели. Этот отдельный секрет открывает только отчёт
 мониторинга и должен отличаться от пароля панели и токенов Instagram и Telegram.
 
-На **другой машине** запланируйте запуск `python3 deploy/monitor-ogenius.py`
-каждые две минуты. У скрипта нет сторонних зависимостей. Передайте переменные
-через защищённый файл окружения планировщика:
+В панели откройте «Аналитика → Состояние сервиса» и нажмите «Проверить сейчас».
+Проверка покажет состояние PostgreSQL, Redis, чтения аккаунта Meta и отправок.
+
+На **другом Linux-сервере** можно использовать приложенный systemd timer.
+Создайте Telegram-бота в BotFather, отправьте ему `/start` и настройте ID чата.
+Из корня репозитория установите файлы:
+
+```bash
+sudo install -D -m 755 deploy/monitor-ogenius.py /opt/ogenius-monitor/monitor-ogenius.py
+sudo install -m 644 deploy/ogenius-monitor.service deploy/ogenius-monitor.timer /etc/systemd/system/
+sudo touch /etc/ogenius-monitor.env
+sudo chown root:root /etc/ogenius-monitor.env
+sudo chmod 600 /etc/ogenius-monitor.env
+sudoedit /etc/ogenius-monitor.env
+sudo systemctl daemon-reload
+sudo systemctl enable --now ogenius-monitor.timer
+sudo systemctl start ogenius-monitor.service
+systemctl list-timers ogenius-monitor.timer
+```
+
+Таймер запускается каждые пять минут. Заполните значения в файле окружения
+перед запуском таймера. Если вместо systemd используете другой планировщик,
+задайте также путь к файлу состояния:
 
 | Переменная | Значение |
 |---|---|

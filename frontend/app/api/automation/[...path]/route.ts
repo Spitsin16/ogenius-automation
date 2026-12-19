@@ -10,7 +10,7 @@ async function proxy(request: Request, { params }: Context) {
     (/^scenarios\/\d+$/.test(subpath) && ["PUT", "DELETE"].includes(method)) ||
     (subpath === "simulate" && method === "POST") ||
     (subpath === "assets" && method === "POST") ||
-    (["runs", "publications", "delivery-mode", "system-status"].includes(subpath) && method === "GET") ||
+    (["runs", "publications", "delivery-mode", "system-status", "check-status"].includes(subpath) && method === "GET") ||
     (/^analytics\/\d{1,32}\/(activity|insights)$/.test(subpath) && method === "GET");
   if (!allowed) {
     return Response.json({ detail: "Маршрут недоступен." }, { status: 404 });

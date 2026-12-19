@@ -1,0 +1,16 @@
+[Unit]
+Description=OGEnius availability and delivery monitoring
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=ogenius-monitor
+EnvironmentFile=/etc/ogenius-monitor.env
+Environment=OGENIUS_MONITOR_STATE=/var/lib/ogenius-monitor/state.json
+ExecStart=/usr/bin/python3 /opt/ogenius-monitor/monitor-ogenius.py
+TimeoutStartSec=90
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes

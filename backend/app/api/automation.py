@@ -9,9 +9,10 @@ import httpx
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path as PathParam, Query, Request
 from redis.exceptions import RedisError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.settings import get_settings
+from app.core.settings import Settings, get_settings
 from app.db.session import Session, engine
 from app.integrations.instagram_delivery import DeliveryError, InstagramDelivery
 from app.models.automation import Scenario
@@ -166,8 +167,22 @@ async def monitor_status(request: Request, authorization: Annotated[str, Header(
     if not hmac.compare_digest(authorization.encode(), f"Bearer {secret}".encode()):
         raise HTTPException(401)
 
+    return await check_system(request, settings)
+
+
+@router.get("/check-status")
+async def check_status(request: Request):
+    return await check_system(request, get_settings())
+
+
+async def check_system(request: Request, settings: Settings):
     dependencies = await dependency_status(engine, request.app.state.redis)
-    result = {"dependencies": dependencies, "meta_account_read": "ok", "delivery": None}
+    result = {
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "dependencies": dependencies,
+        "meta_account_read": "ok",
+        "delivery": None,
+    }
     try:
         async with httpx.AsyncClient(timeout=3, trust_env=False) as client:
             graph = InstagramDelivery(client, settings)
@@ -175,6 +190,9 @@ async def monitor_status(request: Request, authorization: Annotated[str, Header(
     except (DeliveryError, TimeoutError):
         result["meta_account_read"] = "unavailable"
     if dependencies["postgres"] == "ok":
-        async with Session() as session:
-            result["delivery"] = await asyncio.wait_for(delivery_status(session), 1.5)
+        try:
+            async with Session() as session:
+                result["delivery"] = await asyncio.wait_for(delivery_status(session), 1.5)
+        except (SQLAlchemyError, TimeoutError):
+            pass
     return result

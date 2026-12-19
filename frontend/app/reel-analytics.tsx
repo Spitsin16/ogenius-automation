@@ -18,6 +18,12 @@ type SystemStatus = {
   runs_with_delivery_issues: number;
   runs_pending_over_five_minutes: number;
 };
+type HealthCheck = {
+  checked_at: string;
+  dependencies: Record<"postgres" | "redis", string>;
+  meta_account_read: string;
+  delivery: SystemStatus | null;
+};
 type Insights = { observed_at: string | null; metrics: Record<string, number>; detail: string | null };
 
 const counters = [
@@ -258,6 +264,21 @@ export function ReelAnalytics() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const system = usePoll<SystemStatus>("system-status", 15000);
+  const [check, setCheck] = useState<HealthCheck>();
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState("");
+
+  async function checkNow() {
+    setChecking(true);
+    setCheckError("");
+    try {
+      setCheck(await api<HealthCheck>("check-status"));
+    } catch (reason) {
+      setCheckError(reason instanceof Error ? reason.message : "Не удалось выполнить проверку.");
+    } finally {
+      setChecking(false);
+    }
+  }
 
   async function load(cursor?: string) {
     setBusy(true);
@@ -288,10 +309,38 @@ export function ReelAnalytics() {
       <section className="panel space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-xl font-semibold">Состояние сервиса</h2>
-          <button type="button" className="secondary" aria-expanded={comparing}
-            onClick={() => setComparing(!comparing)}>{comparing ? "Скрыть сравнение" : "Сравнить Reels"}</button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="secondary" disabled={checking} onClick={() => void checkNow()}>
+              {checking ? "Проверяем…" : "Проверить сейчас"}
+            </button>
+            <button type="button" className="secondary" aria-expanded={comparing}
+              onClick={() => setComparing(!comparing)}>{comparing ? "Скрыть сравнение" : "Сравнить Reels"}</button>
+          </div>
         </div>
         {system?.error && <p className="error" role="status">{system.error}</p>}
+        {checkError && <p className="error" role="status">{checkError}</p>}
+        {check && (
+          <div className="rounded-xl border border-blue-900 p-3" aria-live="polite">
+            <p className="hint mb-2">Последняя ручная проверка · {date(check.checked_at)}</p>
+            <dl className="grid gap-2 text-sm sm:grid-cols-4">
+              {([
+                ["PostgreSQL", check.dependencies.postgres],
+                ["Redis", check.dependencies.redis],
+                ["Чтение аккаунта Meta", check.meta_account_read],
+                ["Очередь и отправки", check.delivery === null ? "unknown"
+                  : check.delivery.runs_pending_over_five_minutes || check.delivery.runs_with_delivery_issues >= 3
+                    ? "unavailable" : "ok"],
+              ] as const).map(([label, code]) => (
+                <div key={label}>
+                  <dt className="hint">{label}</dt>
+                  <dd className={code === "ok" ? "text-emerald-300" : "text-amber-300"}>
+                    {code === "ok" ? "В норме" : code === "unknown" ? "Нет данных" : "Требует внимания"}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
         <dl className="grid gap-3 text-sm sm:grid-cols-3">
           <div><dt className="hint">Последний комментарий в журнале</dt><dd>{status?.last_comment_at ? date(status.last_comment_at) : "—"}</dd></div>
           <div><dt className="hint">Запуски с ошибкой за час</dt><dd>{status?.runs_with_delivery_issues ?? "—"}</dd></div>

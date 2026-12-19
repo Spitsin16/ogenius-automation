@@ -82,3 +82,30 @@ def test_insights_token_does_not_replace_main_instagram_token(monkeypatch):
         ("123/insights", "Bearer insights-test-token"),
         ("100/media", "Bearer main-test-token"),
     ]
+
+
+def test_manual_status_reports_meta_failure_with_healthy_dependencies(monkeypatch):
+    monkeypatch.setenv("POSTGRES_PASSWORD", "test")
+    from app.api import automation
+    from app.core.settings import Settings
+    from app.main import app
+
+    settings = Settings(instagram_account_id="100", instagram_access_token="main-test-token")
+    monkeypatch.setattr(automation, "get_settings", lambda: settings)
+    monkeypatch.setattr(
+        automation, "dependency_status", AsyncMock(return_value={"postgres": "ok", "redis": "ok"}),
+    )
+    monkeypatch.setattr(
+        automation.InstagramDelivery, "request", AsyncMock(side_effect=automation.DeliveryError("Denied")),
+    )
+    monkeypatch.setattr(
+        automation, "delivery_status", AsyncMock(return_value={"runs_pending_over_five_minutes": 0}),
+    )
+    with TestClient(app) as client:
+        response = client.get("/api/automation/check-status")
+    assert response.status_code == 200
+    status = response.json()
+    assert status["checked_at"]
+    assert status["dependencies"] == {"postgres": "ok", "redis": "ok"}
+    assert status["meta_account_read"] == "unavailable"
+    assert status["delivery"]["runs_pending_over_five_minutes"] == 0
