@@ -51,3 +51,34 @@ def test_monitoring_requires_separate_token(monkeypatch):
         assert client.get(path).status_code == 401
         assert client.get(path, headers={"Authorization": "Bearer invalid"}).status_code == 401
     dependencies.assert_not_awaited()
+
+
+def test_insights_token_does_not_replace_main_instagram_token(monkeypatch):
+    monkeypatch.setenv("POSTGRES_PASSWORD", "test")
+    from app.api import automation
+    from app.core.settings import Settings
+    from app.main import app
+
+    settings = Settings(
+        instagram_account_id="100",
+        instagram_access_token="main-test-token",
+        instagram_insights_access_token="insights-test-token",
+    )
+    monkeypatch.setattr(automation, "get_settings", lambda: settings)
+    graph_tokens = []
+
+    async def record_token(delivery, method, path, **kwargs):
+        graph_tokens.append((path, delivery.headers["Authorization"]))
+        return {"data": []}
+
+    monkeypatch.setattr(automation.InstagramDelivery, "request", record_token)
+    with TestClient(app) as client:
+        monkeypatch.setattr(app.state, "redis", SimpleNamespace(get=AsyncMock(), set=AsyncMock()))
+        app.state.redis.get.return_value = None
+        assert client.get("/api/automation/analytics/123/insights").status_code == 200
+        assert client.get("/api/automation/publications").status_code == 200
+
+    assert graph_tokens == [
+        ("123/insights", "Bearer insights-test-token"),
+        ("100/media", "Bearer main-test-token"),
+    ]

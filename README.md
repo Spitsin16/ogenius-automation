@@ -171,7 +171,11 @@ docker compose -f compose.yaml -f compose.webhook.yaml stop webhook-tunnel webho
 Панель показывает время получения ответа. Meta может обновлять свои цифры с
 задержкой. Для маршрута через Facebook Login проверьте разрешения
 `instagram_basic`, `instagram_manage_insights` и `pages_read_engagement` у
-токена. При отказе Meta воронка OGEnius остаётся доступной.
+токена. Для отдельного токена аналитики задайте
+`INSTAGRAM_INSIGHTS_ACCESS_TOKEN` в серверном `.env`. Он используется только
+для запроса метрик Reels. Загрузка публикаций и отправка сообщений продолжают
+использовать `INSTAGRAM_ACCESS_TOKEN`. Если отдельный токен не задан, аналитика
+использует основной. При отказе Meta воронка OGEnius остаётся доступной.
 
 ### Уведомления в Telegram
 

@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     instagram_app_secret: SecretStr = SecretStr("")
     instagram_account_id: str = ""
     instagram_access_token: SecretStr = SecretStr("")
+    instagram_insights_access_token: SecretStr = SecretStr("")
     instagram_graph_version: str = "v27.0"
     public_asset_base_url: str = ""
     asset_directory: str = "/app/uploads"

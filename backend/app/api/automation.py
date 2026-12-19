@@ -120,8 +120,10 @@ async def analytics_activity(
 @router.get("/analytics/{media_id}/insights")
 async def analytics_insights(media_id: MediaID, request: Request):
     settings = get_settings()
+    if settings.instagram_insights_access_token.get_secret_value():
+        settings = settings.model_copy(update={"instagram_access_token": settings.instagram_insights_access_token})
     redis = request.app.state.redis
-    cache_key = f"analytics:reel:v1:{settings.instagram_account_id}:{media_id}"
+    cache_key = f"analytics:reel:v2:{settings.instagram_account_id}:{media_id}"
     try:
         cached = await asyncio.wait_for(redis.get(cache_key), timeout=0.5)
         if cached:
