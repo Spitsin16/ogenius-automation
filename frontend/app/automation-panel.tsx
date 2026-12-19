@@ -167,6 +167,7 @@ function RunResult({ run }: { run: Run }) {
 export function AutomationPanel() {
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
+  const [runFilter, setRunFilter] = useState<"all" | "instagram_webhook" | "issues">("all");
   const [liveMode, setLiveMode] = useState(false);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [editing, setEditing] = useState<number | null>(null);
@@ -176,6 +177,7 @@ export function AutomationPanel() {
   const [saving, setSaving] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [coverError, setCoverError] = useState("");
   const [simulating, setSimulating] = useState(false);
   const [editorError, setEditorError] = useState("");
   const [simulatorError, setSimulatorError] = useState("");
@@ -215,6 +217,7 @@ export function AutomationPanel() {
 
   function edit(scenario?: Scenario) {
     setPreviewImage(null);
+    setCoverError("");
     setPage("editor");
     setStep(0);
     setEditing(scenario?.id ?? null);
@@ -233,28 +236,50 @@ export function AutomationPanel() {
   }
 
   async function uploadImage(file: File | undefined) {
-    if (!file) return;
-    if (!(["image/jpeg", "image/png", "image/webp"].includes(file.type)) || file.size > 5 * 1024 * 1024) {
-      setEditorError("Выберите JPEG, PNG или WebP до 5 МБ.");
+    if (!file || uploadingImage) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || !file.size || file.size > 5 * 1024 * 1024) {
+      setCoverError("Выберите непустое изображение JPEG, PNG или WebP до 5 МБ.");
       return;
     }
     setUploadingImage(true);
-    setEditorError("");
-    const localUrl = URL.createObjectURL(file);
-    setPreviewImage(localUrl);
+    setCoverError("");
+    setNotice("");
+    setPreviewImage(URL.createObjectURL(file));
     try {
       const response = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/api/automation/assets`, {
         method: "POST",
         headers: { "Content-Type": file.type },
         body: file,
+        signal: AbortSignal.timeout(20000),
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.detail || "Не удалось загрузить изображение.");
-      update("opening_image_url", result.url);
-      setNotice("Обложка загружена. Сохраните сценарий.");
-    } catch (error) {
+      const result = await response.json().catch(() => null);
+      if (!response.ok || typeof result?.url !== "string") {
+        throw new Error(typeof result?.detail === "string" ? result.detail : `Не удалось загрузить фото (HTTP ${response.status}).`);
+      }
+      const url = new URL(result.url);
+      if (url.protocol !== "https:" || url.username || url.password) throw new Error("Сервер вернул недоступную ссылку на фото.");
+      const photo = document.createElement("img");
+      photo.referrerPolicy = "no-referrer";
+      photo.src = url.href;
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          photo.decode(),
+          new Promise<never>((_, reject) => {
+            timeout = setTimeout(() => reject(new Error("Фото недоступно по публичной ссылке.")), 8000);
+          }),
+        ]);
+      } catch {
+        throw new Error("Файл загрузился, но фото не открывается по публичной ссылке. Проверьте адрес хранилища.");
+      } finally {
+        clearTimeout(timeout);
+      }
+      update("opening_image_url", url.href);
       setPreviewImage(null);
-      setEditorError((error as Error).message);
+      setNotice("Обложка готова. Сохраните сценарий.");
+    } catch (reason) {
+      setPreviewImage(null);
+      setCoverError(reason instanceof Error ? reason.message : "Не удалось загрузить фото.");
     } finally {
       setUploadingImage(false);
     }
@@ -362,6 +387,12 @@ export function AutomationPanel() {
     }
   }
 
+  const visibleRuns = runs.filter((run) => {
+    if (runFilter === "instagram_webhook") return run.source === "instagram_webhook";
+    if (runFilter === "issues") return run.actions.some((action) =>
+      !!action.error || action.status === "failed" || action.status === "unknown");
+    return true;
+  });
   const selectedIds = splitList(draft.media_ids);
   const draftKeywords = splitList(draft.keywords);
   const currentLabel = editing === null ? "Новый сценарий" : draft.name.trim() || "Сценарий";
@@ -373,8 +404,8 @@ export function AutomationPanel() {
 
   return (
     <div className="min-h-screen">
-      <header className="border-b border-blue-900/70 bg-[#07142e]/90 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1560px] flex-wrap items-center justify-between gap-4 px-5 py-5 lg:px-8">
+      <header className="sticky top-0 z-10 border-b border-blue-900/70 bg-[#07142e]/95 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-5 gap-y-3 px-4 py-3 lg:px-8">
           <div className="flex items-center gap-3.5">
             <Image src={`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/ogenius-mark.webp`} alt="OGEnius" width={48} height={48} unoptimized className="size-12 rounded-2xl" priority />
             <div>
@@ -382,8 +413,8 @@ export function AutomationPanel() {
               <h1 className="text-lg font-semibold tracking-tight sm:text-xl">Автоответы в Instagram</h1>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <nav aria-label="Разделы панели" className="flex flex-wrap gap-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <nav aria-label="Разделы панели" className="order-last flex w-full flex-wrap gap-1 rounded-xl border border-blue-900/70 bg-[#0a1935] p-1 sm:order-none sm:w-auto">
               <button type="button" className="workspace-tab" aria-current={page === "analytics" ? "page" : undefined} onClick={() => setPage("analytics")}>Аналитика</button>
               <button type="button" className="workspace-tab" aria-current={page === "editor" ? "page" : undefined} onClick={() => setPage("editor")}>Сценарии</button>
               <button type="button" className="workspace-tab" aria-current={page === "runs" ? "page" : undefined} onClick={() => setPage("runs")}>Журнал запусков</button>
@@ -400,14 +431,14 @@ export function AutomationPanel() {
             <aside className="panel space-y-4 md:col-span-2 xl:col-span-1">
               <div className="flex flex-wrap items-center justify-between gap-2 xl:block xl:space-y-3">
                 <h2 className="text-base font-semibold">Сценарии</h2>
-                <button type="button" className="secondary xl:w-full" disabled={saving} onClick={() => edit()}>Новый сценарий</button>
+                <button type="button" className="secondary xl:w-full" disabled={saving || uploadingImage} onClick={() => edit()}>Новый сценарий</button>
               </div>
             {initializing && <p className="hint">Загрузка…</p>}
             {scenarios.length > 0 && (
               <ul className="max-h-[65vh] space-y-2 overflow-auto">
                 {scenarios.map((scenario) => (
                   <li key={scenario.id}>
-                    <button type="button" disabled={saving} aria-pressed={editing === scenario.id}
+                    <button type="button" disabled={saving || uploadingImage} aria-pressed={editing === scenario.id}
                       className="scenario-row" onClick={() => edit(scenario)}>
                       <span className="min-w-0">
                         <span className="block truncate font-medium">{scenario.name}</span>
@@ -430,7 +461,7 @@ export function AutomationPanel() {
                     <button
                       key={label} type="button" className="editor-step"
                       aria-current={index === step ? "step" : undefined}
-                      disabled={saving || initializing || !!loadError}
+                      disabled={saving || uploadingImage || initializing || !!loadError}
                       onClick={() => goToStep(index)}
                     >{label}</button>
                   ))}
@@ -479,12 +510,37 @@ export function AutomationPanel() {
                       </label>
                       <label>Заголовок карточки с кнопкой «Да»<input maxLength={80} value={draft.opening_title ?? ""} onChange={(e) => update("opening_title", e.target.value)} placeholder="Хочешь получить 100 слов для ОГЭ?" /></label>
                       <label>Подзаголовок <span className="hint">(по желанию)</span><input maxLength={80} value={draft.opening_subtitle ?? ""} onChange={(e) => update("opening_subtitle", e.target.value)} placeholder="Бесплатный PDF от OGEnius" /></label>
-                      <label>Обложка <span className="hint">{draft.direct_card_buttons ? "(в первой карточке, по желанию)" : "(после «Да», по желанию)"}</span>
-                        <input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploadingImage} onChange={(e) => { void uploadImage(e.target.files?.[0]); e.target.value = ""; }} />
-                      </label>
-                      {uploadingImage && <p className="hint">Загружаем обложку…</p>}
-                      {draft.opening_image_url && <button className="secondary" type="button" onClick={() => { update("opening_image_url", ""); setPreviewImage(null); }}>Убрать обложку</button>}
-                      <details><summary className="cursor-pointer text-sm">Вставить ссылку на изображение</summary><input type="url" maxLength={2048} value={draft.opening_image_url ?? ""} onChange={(e) => { update("opening_image_url", e.target.value); setPreviewImage(null); }} placeholder="https://…/cover.jpg" /></details>
+                      <div className="cover-editor">
+                        <div className="aspect-square max-w-28 overflow-hidden rounded-xl border border-blue-900 bg-[#14284d]">
+                          {(previewImage || draft.opening_image_url?.startsWith("https://")) && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img className="size-full object-contain" src={previewImage || draft.opening_image_url || undefined}
+                              alt="Обложка в Direct" referrerPolicy="no-referrer"
+                              onError={() => { if (!uploadingImage) setCoverError("Не удалось открыть фото по этой ссылке."); }} />
+                          )}
+                        </div>
+                        <div className="min-w-0 space-y-2">
+                          <p className="font-semibold">Фото в Direct</p>
+                          <p className="hint">{draft.direct_card_buttons ? "Будет видно в первом сообщении." : "Будет отправлено после нажатия «Да»."}</p>
+                          <div className="flex flex-wrap gap-2">
+                            <label className="secondary inline-flex cursor-pointer">
+                              {uploadingImage ? "Загрузка…" : draft.opening_image_url ? "Заменить фото" : "Выбрать фото"}
+                              <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={uploadingImage}
+                                onChange={(e) => { void uploadImage(e.target.files?.[0]); e.target.value = ""; }} />
+                            </label>
+                            {draft.opening_image_url && <button className="secondary" type="button" onClick={() => {
+                              update("opening_image_url", ""); setPreviewImage(null); setCoverError("");
+                            }}>Убрать</button>}
+                          </div>
+                          <p className="hint">JPEG, PNG или WebP до 5 МБ</p>
+                          <details><summary className="cursor-pointer text-sm text-sky-300">Использовать ссылку</summary>
+                            <input type="url" aria-label="HTTPS-ссылка на фото" maxLength={2048} value={draft.opening_image_url ?? ""}
+                              onChange={(e) => { update("opening_image_url", e.target.value); setPreviewImage(null); setCoverError(""); }}
+                              placeholder="https://…/cover.jpg" />
+                          </details>
+                          {coverError && <p className="error" role="alert">{coverError}</p>}
+                        </div>
+                      </div>
                       <label>Просьба подписаться с кнопкой «Готово»
                         <textarea rows={2} maxLength={850} value={draft.follow_prompt ?? ""} onChange={(e) => update("follow_prompt", e.target.value)} placeholder="Подпишись на наш профиль и нажми «Готово», чтобы забрать материал." />
                       </label>
@@ -540,10 +596,20 @@ export function AutomationPanel() {
               {result && <div role="status" className="border-t border-slate-700/70 pt-4"><RunResult run={result} /></div>}
             </section>
             <section className="panel space-y-4">
-              <h2 className="text-lg font-semibold">Журнал запусков</h2>
-              {runs.length === 0 && !initializing && <p className="hint">Здесь появятся тестовые комментарии и результаты.</p>}
-              <ul className="max-h-96 space-y-2 overflow-auto">
-                {runs.map((run) => (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold">Журнал запусков</h2>
+                <select className="!m-0 !w-auto" aria-label="Фильтр журнала" value={runFilter}
+                  onChange={(event) => setRunFilter(event.target.value as typeof runFilter)}>
+                  <option value="all">Все запуски</option>
+                  <option value="instagram_webhook">Из Instagram</option>
+                  <option value="issues">Только с ошибками</option>
+                </select>
+              </div>
+              {visibleRuns.length === 0 && !initializing && <p className="hint">
+                {runs.length ? "Запусков по этому фильтру нет." : "Здесь появятся реальные и тестовые запуски."}
+              </p>}
+              <ul className="max-h-[65vh] space-y-2 overflow-auto">
+                {visibleRuns.map((run) => (
                   <li key={run.id}>
                     <details className="rounded-lg border border-slate-700/70 p-3">
                       <summary className="cursor-pointer break-words text-sm">

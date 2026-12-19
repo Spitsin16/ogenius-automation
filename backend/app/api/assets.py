@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 
 from app.core.settings import get_settings
@@ -25,16 +25,22 @@ def store_image(data: bytes, directory: str) -> str:
         with Image.open(io.BytesIO(data)) as image:
             if image.format not in TYPES or image.width > 4096 or image.height > 4096 or image.width < 1 or image.height < 1:
                 raise ValueError("Поддерживаются JPEG, PNG и WebP до 4096 × 4096 пикселей.")
-            extension = TYPES[image.format][0]
+            cover = ImageOps.exif_transpose(image)
+            cover.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+            rgba = cover.convert("RGBA")
+            clean = Image.new("RGB", rgba.size, "white")
+            clean.paste(rgba, mask=rgba.getchannel("A"))
+            encoded = io.BytesIO()
+            clean.save(encoded, format="JPEG", quality=88, optimize=True)
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
         raise ValueError("Не удалось прочитать изображение.") from exc
     target = Path(directory)
     target.mkdir(parents=True, exist_ok=True)
-    name = f"{uuid.uuid4().hex}.{extension}"
+    name = f"{uuid.uuid4().hex}.jpg"
     temporary = target / f".{name}.tmp"
     try:
         with temporary.open("xb") as output:
-            output.write(data)
+            output.write(encoded.getbuffer())
             output.flush()
             os.fsync(output.fileno())
         temporary.replace(target / name)

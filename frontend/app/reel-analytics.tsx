@@ -108,9 +108,9 @@ function ReelDetails({ reel }: { reel: Reel }) {
           {counters.map(([metric, label]) => {
             const value = data?.metrics[metric];
             return (
-              <div key={metric} className="rounded-xl border border-blue-900 bg-slate-950/30 p-3">
+              <div key={metric} className={metric === "views" ? "metric-card metric-card-featured" : "metric-card"}>
                 <dt className="hint">{label}</dt>
-                <dd className="mt-1 text-xl font-semibold tabular-nums">
+                <dd className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">
                   {metricValue(metric, value)}
                 </dd>
                 {metric === "ig_reels_avg_watch_time" && data?.observed_at && (value === 0 || value === undefined) &&
@@ -286,6 +286,8 @@ export function ReelAnalytics() {
   const [after, setAfter] = useState<string | null>(null);
   const [selected, setSelected] = useState<string>();
   const [comparing, setComparing] = useState(false);
+  const [query, setQuery] = useState("");
+  const [showHealth, setShowHealth] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const system = usePoll<SystemStatus>("system-status", 15000);
@@ -299,6 +301,7 @@ export function ReelAnalytics() {
     setCheckError("");
     try {
       setCheck(await api<HealthCheck>("check-status"));
+      setShowHealth(true);
     } catch (reason) {
       setCheckError(reason instanceof Error ? reason.message : "Не удалось выполнить проверку.");
     } finally {
@@ -329,20 +332,47 @@ export function ReelAnalytics() {
   useEffect(() => { void load(); }, []);
 
   const reel = reels.find((item) => item.id === selected);
+  const filter = query.trim().toLocaleLowerCase("ru");
+  const visible = reels.filter((item) => !filter || item.caption.toLocaleLowerCase("ru").includes(filter) || item.id.includes(filter));
   const status = system?.data;
+  const lastCheck = automatic?.data?.check;
+  const warning = !!system?.error || !!automatic?.error || !!lastCheck && (
+    lastCheck.meta_account_read !== "ok" ||
+    Object.values(lastCheck.dependencies).some((value) => value !== "ok") ||
+    lastCheck.delivery === null ||
+    (status?.runs_with_delivery_issues ?? 0) >= 3 ||
+    (status?.runs_pending_over_five_minutes ?? 0) > 0
+  );
   return (
     <div className="space-y-5">
-      <section className="panel space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xl font-semibold">Состояние сервиса</h2>
+      <section className="analytics-hero">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">Аналитика Reels</h2>
+            <p className="hint mt-1">Посмотри результат ролика или сравни несколько публикаций.</p>
+          </div>
+          <button type="button" className="primary" aria-expanded={comparing}
+            onClick={() => setComparing(!comparing)}>{comparing ? "Скрыть сравнение" : "Сравнить Reels"}</button>
+        </div>
+      </section>
+      <section className="panel !space-y-3 !py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 className="font-semibold">Состояние сервиса</h2>
+            <span className={warning ? "text-sm text-amber-300" : lastCheck ? "text-sm text-emerald-300" : "hint"}>
+              {warning ? "Требует внимания" : lastCheck ? "Проверки в норме" : "Ждём проверку"}
+            </span>
+            {lastCheck && <time className="hint" dateTime={lastCheck.checked_at}>{date(lastCheck.checked_at)}</time>}
+          </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="secondary" disabled={checking} onClick={() => void checkNow()}>
               {checking ? "Проверяем…" : "Проверить сейчас"}
             </button>
-            <button type="button" className="secondary" aria-expanded={comparing}
-              onClick={() => setComparing(!comparing)}>{comparing ? "Скрыть сравнение" : "Сравнить Reels"}</button>
+            <button type="button" className="secondary" aria-expanded={showHealth}
+              onClick={() => setShowHealth(!showHealth)}>{showHealth ? "Скрыть детали" : "Подробнее"}</button>
           </div>
         </div>
+        {showHealth && <>
         {system?.error && <p className="error" role="status">{system.error}</p>}
         {checkError && <p className="error" role="status">{checkError}</p>}
         {automatic?.error && <p className="error" role="status">{automatic.error}</p>}
@@ -355,6 +385,7 @@ export function ReelAnalytics() {
           <div><dt className="hint">Запуски с ошибкой за час</dt><dd>{status?.runs_with_delivery_issues ?? "—"}</dd></div>
           <div><dt className="hint">Запуски за час в обработке дольше 5 минут</dt><dd>{status?.runs_pending_over_five_minutes ?? "—"}</dd></div>
         </dl>
+        </>}
       </section>
       {comparing && <ReelComparison reels={reels} />}
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(230px,1fr)_minmax(0,2.4fr)]">
@@ -363,11 +394,14 @@ export function ReelAnalytics() {
             <h2 className="text-lg font-semibold">Reels</h2>
             <button type="button" className="secondary" disabled={busy} onClick={() => void load()}>Обновить список</button>
           </div>
+          {reels.length > 0 && <input type="search" aria-label="Поиск Reels по загруженным публикациям"
+            placeholder="Найти ролик" value={query} onChange={(event) => setQuery(event.target.value)} />}
           {error && <p className="error" role="alert">{error}</p>}
+          {filter && !visible.length && <p className="hint">Среди загруженных роликов совпадений нет.</p>}
           {busy && !reels.length && <p className="hint">Загружаем публикации…</p>}
           {!busy && !error && !reels.length && <p className="hint">На этой странице списка нет Reels.</p>}
           <ul className="max-h-[55vh] space-y-2 overflow-auto">
-            {reels.map((item) => (
+            {visible.map((item) => (
               <li key={item.id}>
                 <button className="scenario-row" type="button" aria-pressed={selected === item.id}
                   onClick={() => setSelected(item.id)}>

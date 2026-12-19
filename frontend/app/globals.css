@@ -38,3 +38,18 @@ body {
 }
 
 @media (max-width: 640px) { .panel { @apply rounded-2xl p-4; } }
+
+@layer components {
+  .analytics-hero {
+    @apply rounded-[22px] border border-blue-900/80 bg-linear-to-br from-[#163966] to-[#0b1c3e] p-5 sm:p-7;
+  }
+  .metric-card {
+    @apply min-w-0 rounded-2xl border border-[#29446a] bg-[#0a1935] p-4;
+  }
+  .metric-card-featured {
+    @apply border-[#3972a4] bg-[#16436f] text-sky-50;
+  }
+  .cover-editor {
+    @apply grid items-start gap-4 rounded-2xl border border-[#35577f] bg-[#0a1935] p-4 sm:grid-cols-[100px_minmax(0,1fr)];
+  }
+}

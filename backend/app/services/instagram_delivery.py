@@ -232,12 +232,12 @@ async def verify_follow(
 
     if step == "start":
         recipient = {"id": sender_id}
+        image_error = None
         if cover_url:
             try:
                 await graph.send_image(recipient, cover_url)
-            except DeliveryError:
-                # The optional image must not prevent the actionable prompt.
-                pass
+            except DeliveryError as exc:
+                image_error = f"Обложка: {exc}"
         try:
             await send_follow_prompt(graph, recipient, prompt_text, code, embedded=embedded)
         except DeliveryError as exc:
@@ -246,7 +246,7 @@ async def verify_follow(
             status, error = "sent", None
         async with Session.begin() as session:
             run = await session.get(SimulationRun, run_id, with_for_update=True)
-            replace_status(run, "follow_prompt", status, error)
+            replace_status(run, "follow_prompt", status, " · ".join(filter(None, (error, image_error))) or None)
         return
 
     try:
