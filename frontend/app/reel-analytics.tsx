@@ -31,11 +31,23 @@ const funnel = [
 ] as const;
 
 const number = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
+const seconds = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
 const dateTime = new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "short" });
 
 function date(value: string) {
   const parsed = new Date(value);
   return Number.isNaN(parsed.valueOf()) ? "—" : dateTime.format(parsed);
+}
+
+function metricValue(metric: string, value: number | undefined) {
+  if (value === undefined) return "Нет данных";
+  return metric === "ig_reels_avg_watch_time"
+    ? `${seconds.format(value / 1000)} с` : number.format(value);
+}
+
+function rate(numerator: number | undefined, denominator: number | undefined, multiplier: number) {
+  if (numerator === undefined || denominator === undefined || denominator <= 0) return undefined;
+  return numerator / denominator * multiplier;
 }
 
 function usePoll<T>(path: string, milliseconds: number) {
@@ -69,6 +81,9 @@ function ReelDetails({ reel }: { reel: Reel }) {
   const insights = usePoll<Insights>(`analytics/${reel.id}/insights`, 60000);
   const data = insights?.data;
   const graphError = insights?.error || data?.detail;
+  const activityData = activity?.data;
+  const accepted = rate(activityData?.direct_accepted, activityData?.matched, 100);
+  const served = rate(activityData?.material_accepted, activityData?.matched, 100);
 
   return (
     <div className="min-w-0 space-y-4">
@@ -90,9 +105,10 @@ function ReelDetails({ reel }: { reel: Reel }) {
               <div key={metric} className="rounded-xl border border-blue-900 bg-slate-950/30 p-3">
                 <dt className="hint">{label}</dt>
                 <dd className="mt-1 text-xl font-semibold tabular-nums">
-                  {value === undefined ? "—" : metric === "ig_reels_avg_watch_time"
-                    ? `${number.format(value / 1000)} с` : number.format(value)}
+                  {metricValue(metric, value)}
                 </dd>
+                {metric === "ig_reels_avg_watch_time" && data?.observed_at && (value === 0 || value === undefined) &&
+                  <p className="hint mt-1">{value === 0 ? "Meta вернула 0 мс." : "Meta не вернула эту метрику."}</p>}
               </div>
             );
           })}
@@ -120,9 +136,117 @@ function ReelDetails({ reel }: { reel: Reel }) {
             </div>
           ))}
         </dl>
-        {activity?.data && <p className="hint">Запусков с ошибкой отправки: {number.format(activity.data.delivery_issues)}</p>}
+        {activityData && (
+          <dl className="grid gap-3 text-sm sm:grid-cols-3">
+            <div><dt className="hint">Direct принят · от совпадений</dt><dd>{accepted === undefined ? "—" : `${number.format(accepted)}%`}</dd></div>
+            <div><dt className="hint">Материал принят · от совпадений</dt><dd>{served === undefined ? "—" : `${number.format(served)}%`}</dd></div>
+            <div><dt className="hint">Запусков с ошибкой отправки</dt><dd>{number.format(activityData.delivery_issues)}</dd></div>
+          </dl>
+        )}
       </section>
     </div>
+  );
+}
+
+const comparisonMetrics = [
+  ...counters,
+  ["engagement_per_thousand", "Взаимодействия на 1 000 просмотров"],
+  ["saved_per_thousand", "Сохранения на 1 000 просмотров"],
+  ["shares_per_thousand", "Репосты на 1 000 просмотров"],
+] as const;
+
+function compareValue(metric: string, data?: Insights) {
+  if (!data) return undefined;
+  if (metric === "saved_per_thousand") return rate(data.metrics.saved, data.metrics.views, 1000);
+  if (metric === "shares_per_thousand") return rate(data.metrics.shares, data.metrics.views, 1000);
+  if (metric !== "engagement_per_thousand") return data.metrics[metric];
+  const counts = ["likes", "comments", "saved", "shares"].map((key) => data.metrics[key]);
+  if (counts.some((value) => value === undefined)) return undefined;
+  return rate(counts.reduce((sum, value) => sum + value, 0), data.metrics.views, 1000);
+}
+
+function ReelComparison({ reels }: { reels: Reel[] }) {
+  const [ids, setIds] = useState(() => reels.slice(0, 3).map((reel) => reel.id));
+  const [metric, setMetric] = useState("views");
+  const [rows, setRows] = useState<{ reel: Reel; data?: Insights; error?: string }[]>([]);
+  const [busy, setBusy] = useState(false);
+  const max = Math.max(0, ...rows.map(({ data }) => compareValue(metric, data) ?? 0));
+
+  async function compare() {
+    setBusy(true);
+    try {
+      const chosen = reels.filter((reel) => ids.includes(reel.id));
+      const results = [];
+      // Run at most two Meta reads concurrently even for a four-Reel comparison.
+      for (let index = 0; index < chosen.length; index += 2) {
+        results.push(...await Promise.all(chosen.slice(index, index + 2).map(async (reel) => {
+          try {
+            const data = await api<Insights>(`analytics/${reel.id}/insights`);
+            return { reel, data, error: data.detail ?? undefined };
+          } catch (reason) {
+            return { reel, error: reason instanceof Error ? reason.message : "Ошибка загрузки." };
+          }
+        })));
+      }
+      setRows(results);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel space-y-4">
+      <h2 className="text-lg font-semibold">Сравнение Reels</h2>
+      <p className="hint">Выбери от двух до четырёх роликов. Сравнение использует показатели за всё время.</p>
+      <fieldset disabled={busy} className="max-h-44 space-y-2 overflow-auto">
+        <legend className="sr-only">Ролики для сравнения</legend>
+        {reels.map((reel) => {
+          const checked = ids.includes(reel.id);
+          return (
+            <label key={reel.id} className="flex items-center gap-2 text-sm">
+              <input type="checkbox" className="shrink-0" checked={checked} disabled={!checked && ids.length >= 4}
+                onChange={() => {
+                  setIds((current) => checked ? current.filter((id) => id !== reel.id) : [...current, reel.id]);
+                  setRows([]);
+                }} />
+              <span className="min-w-0 truncate">{reel.caption || "Reels без подписи"} · {date(reel.timestamp)}</span>
+            </label>
+          );
+        })}
+      </fieldset>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="secondary" disabled={busy || reels.filter((reel) => ids.includes(reel.id)).length < 2}
+          onClick={() => void compare()}>{busy ? "Загрузка…" : rows.length ? "Обновить сравнение" : "Сравнить"}</button>
+        <label className="flex items-center gap-2 text-sm">
+          Метрика
+          <select className="max-w-[17rem] rounded-lg border border-slate-700 bg-slate-950 p-2" value={metric}
+            onChange={(event) => setMetric(event.target.value)}>
+            {comparisonMetrics.map(([key, title]) => <option key={key} value={key}>{title}</option>)}
+          </select>
+        </label>
+      </div>
+      {rows.length > 0 && (
+        <ul className="space-y-3" aria-label="График сравнения">
+          {[...rows].sort((a, b) => (compareValue(metric, b.data) ?? -1) - (compareValue(metric, a.data) ?? -1))
+            .map(({ reel, data, error }) => {
+              const value = compareValue(metric, data);
+              return (
+                <li key={reel.id} className="space-y-1">
+                  <div className="flex items-center justify-between gap-3 text-sm">
+                    <span className="truncate">{reel.caption || "Reels без подписи"}</span>
+                    <strong className="shrink-0 tabular-nums">{metricValue(metric, value)}</strong>
+                  </div>
+                  <div className="h-2 overflow-hidden rounded-full bg-sky-950" aria-hidden="true">
+                    <div className="h-full rounded-full bg-sky-400" style={{ width: max > 0 ? `${(value ?? 0) / max * 100}%` : 0 }} />
+                  </div>
+                  {error ? <p className="error">{error}</p>
+                    : data?.observed_at && <p className="hint">Данные получены {date(data.observed_at)}</p>}
+                </li>
+              );
+            })}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -130,6 +254,7 @@ export function ReelAnalytics() {
   const [reels, setReels] = useState<Reel[]>([]);
   const [after, setAfter] = useState<string | null>(null);
   const [selected, setSelected] = useState<string>();
+  const [comparing, setComparing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const system = usePoll<SystemStatus>("system-status", 15000);
@@ -161,7 +286,11 @@ export function ReelAnalytics() {
   return (
     <div className="space-y-5">
       <section className="panel space-y-3">
-        <h2 className="text-xl font-semibold">Состояние сервиса</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xl font-semibold">Состояние сервиса</h2>
+          <button type="button" className="secondary" aria-expanded={comparing}
+            onClick={() => setComparing(!comparing)}>{comparing ? "Скрыть сравнение" : "Сравнить Reels"}</button>
+        </div>
         {system?.error && <p className="error" role="status">{system.error}</p>}
         <dl className="grid gap-3 text-sm sm:grid-cols-3">
           <div><dt className="hint">Последний комментарий в журнале</dt><dd>{status?.last_comment_at ? date(status.last_comment_at) : "—"}</dd></div>
@@ -169,6 +298,7 @@ export function ReelAnalytics() {
           <div><dt className="hint">Запуски за час в обработке дольше 5 минут</dt><dd>{status?.runs_pending_over_five_minutes ?? "—"}</dd></div>
         </dl>
       </section>
+      {comparing && <ReelComparison reels={reels} />}
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(230px,1fr)_minmax(0,2.4fr)]">
         <section className="panel min-w-0 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
