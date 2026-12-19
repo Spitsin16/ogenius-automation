@@ -5,7 +5,8 @@ automation.vokiri.ru {
         reverse_proxy api:8000
     }
 
-    handle_path /automation/assets/* {
+    handle /automation/assets/* {
+        uri strip_prefix /automation
         reverse_proxy api:8000
     }
 
